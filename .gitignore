@@ -1,0 +1,11 @@
+node_modules/
+.next/
+coverage/
+next-env.d.ts
+*.tsbuildinfo
+# Données personnelles : base, imports, secrets, sauvegardes
+data/
+.env
+.env.*
+!.env.example
+*.ofbak

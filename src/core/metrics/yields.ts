@@ -1,0 +1,115 @@
+import {DateTime} from 'luxon';
+import {ratio} from './money';
+
+/**
+ * Rendement simple annualisé : revenus perçus ÷ solde moyen × (365 ÷ nombre de jours).
+ * `null` si le solde moyen ou la durée est nul.
+ */
+export const simpleAnnualizedYield = ({
+	incomeCents,
+	averageBalanceCents,
+	days,
+}: {
+	incomeCents: number;
+	averageBalanceCents: number;
+	days: number;
+}): number | null => {
+	if (days <= 0) {
+		return null;
+	}
+	const periodYield = ratio(incomeCents, averageBalanceCents);
+	return periodYield === null ? null : periodYield * (365 / days);
+};
+
+export interface CashFlow {
+	/** Date ISO */
+	readonly date: string;
+	/** Versement négatif, retrait ou valeur finale positif */
+	readonly amountCents: number;
+}
+
+const yearsBetween = (from: DateTime, to: DateTime): number => to.diff(from, 'days').days / 365;
+
+const npv = (rate: number, flows: ReadonlyArray<{years: number; amount: number}>): number =>
+	flows.reduce((total, flow) => total + flow.amount / Math.pow(1 + rate, flow.years), 0);
+
+const npvDerivative = (rate: number, flows: ReadonlyArray<{years: number; amount: number}>): number =>
+	flows.reduce((total, flow) => total - (flow.years * flow.amount) / Math.pow(1 + rate, flow.years + 1), 0);
+
+const XIRR_TOLERANCE = 1e-9;
+const XIRR_MAX_ITERATIONS = 100;
+const XIRR_LOWER_BOUND = -0.9999;
+const XIRR_UPPER_BOUND = 100;
+
+/**
+ * Taux de rendement interne annualisé de flux datés (équivalent de `XIRR` d'Excel, base 365 jours) :
+ * performance hors versements d'un PEA, d'un CTO ou d'une assurance-vie.
+ * Newton-Raphson, puis dichotomie si Newton ne converge pas. `null` si les flux n'ont pas de changement de signe.
+ */
+export const xirr = (cashFlows: ReadonlyArray<CashFlow>): number | null => {
+	if (cashFlows.length < 2) {
+		return null;
+	}
+	const hasNegative = cashFlows.some((flow) => flow.amountCents < 0);
+	const hasPositive = cashFlows.some((flow) => flow.amountCents > 0);
+	if (!hasNegative || !hasPositive) {
+		return null;
+	}
+	const sorted = [...cashFlows].sort((a, b) => a.date.localeCompare(b.date));
+	const origin = DateTime.fromISO(sorted[0]?.date ?? '');
+	const flows = sorted.map((flow) => ({years: yearsBetween(origin, DateTime.fromISO(flow.date)), amount: flow.amountCents}));
+
+	let rate = 0.1;
+	for (let i = 0; i < XIRR_MAX_ITERATIONS; i++) {
+		const value = npv(rate, flows);
+		const derivative = npvDerivative(rate, flows);
+		if (derivative === 0) {
+			break;
+		}
+		const next = rate - value / derivative;
+		if (!Number.isFinite(next) || next <= XIRR_LOWER_BOUND) {
+			break;
+		}
+		if (Math.abs(next - rate) < XIRR_TOLERANCE) {
+			return next;
+		}
+		rate = next;
+	}
+	return bisectXirr(flows);
+};
+
+const bisectXirr = (flows: ReadonlyArray<{years: number; amount: number}>): number | null => {
+	let low = XIRR_LOWER_BOUND;
+	let high = XIRR_UPPER_BOUND;
+	let lowValue = npv(low, flows);
+	if (lowValue * npv(high, flows) > 0) {
+		return null;
+	}
+	for (let i = 0; i < 300; i++) {
+		const mid = (low + high) / 2;
+		const midValue = npv(mid, flows);
+		if (Math.abs(midValue) < 1e-7 || high - low < XIRR_TOLERANCE) {
+			return mid;
+		}
+		if (lowValue * midValue < 0) {
+			high = mid;
+		} else {
+			low = mid;
+			lowValue = midValue;
+		}
+	}
+	return (low + high) / 2;
+};
+
+/**
+ * Gain (positif) ou manque à gagner (négatif) sur 12 mois par rapport au taux de référence (livret A par défaut).
+ */
+export const gapToReferenceRate = ({
+	balanceCents,
+	annualYield,
+	referenceRate,
+}: {
+	balanceCents: number;
+	annualYield: number;
+	referenceRate: number;
+}): number => Math.round(balanceCents * (annualYield - referenceRate));
