@@ -27,24 +27,34 @@ Tableau de bord de finances personnelles **auto-hébergé**, open-source (licenc
 
 ## Démarrage rapide avec Docker (recommandé)
 
-Deux images multi-architecture (`linux/amd64` et `linux/arm64`, exécutées en utilisateur non-root `1001:1001`) sont publiées sur Docker Hub :
+Deux variantes multi-architecture (`linux/amd64` et `linux/arm64`, exécutées en utilisateur non-root `1001:1001`) sont publiées sur le dépôt Docker Hub [`willdonn/open-finance`](https://hub.docker.com/r/willdonn/open-finance) :
 
-| Image | Contenu | Usage conseillé |
+| Tags | Contenu | Usage conseillé |
 | --- | --- | --- |
-| `<compte>/open-finance` | Application Next.js + SQLite (~250 Mo) | Usage quotidien léger, Raspberry Pi / NAS / VPS, ou avec un Ollama déjà installé sur l'hôte |
-| `<compte>/open-finance-assistant` | Application + Ollama embarqué | Installation tout-en-un avec assistant IA local intégré |
+| `latest`, `X.Y.Z`, `develop` | Application Next.js + SQLite (~220 Mo) | Usage quotidien léger, Raspberry Pi / NAS / VPS, ou avec un Ollama externe |
+| `assistant-latest`, `assistant-X.Y.Z`, `assistant-develop` | Application + Ollama embarqué | Installation tout-en-un avec assistant IA local intégré |
 
 ### Lancer directement depuis Docker Hub
 
 ```bash
-# Image légère (recommandée)
+# Variante légère (recommandée)
 docker run -d \
   --name open-finance \
   -p 127.0.0.1:3000:3000 \
   -v open_finance_data:/data \
   -v open_finance_backups:/backups \
   -e TZ=Europe/Paris \
-  <compte>/open-finance:latest
+  willdonn/open-finance:latest
+
+# Ou variante tout-en-un avec Ollama embarqué
+docker run -d \
+  --name open-finance-assistant \
+  -p 127.0.0.1:3000:3000 \
+  -v open_finance_data:/data \
+  -v open_finance_backups:/backups \
+  -v ollama_models:/models \
+  -e TZ=Europe/Paris \
+  willdonn/open-finance:assistant-latest
 ```
 
 Puis ouvrir [http://127.0.0.1:3000](http://127.0.0.1:3000).
@@ -97,7 +107,7 @@ Deux workflows GitHub Actions sont fournis dans `.github/workflows/` :
 - Sur **Pull Request vers `main`** : exécute `typecheck`, `check` (traductions fr/en, textes JSX, architecture, ESLint), `npm test`, l'analyse **SonarQube Cloud** (avec remontée de `coverage/lcov.info` si `SONAR_TOKEN` est configuré), `npm run build`, puis construit l'image Docker et exécute le smoke test réel ([docker/smoke-test.sh](docker/smoke-test.sh)).
 - Sur **push sur `main`** : après réussite complète des tests et du smoke test Docker :
   1. Crée/met à jour le **tag Git `develop`** sur le commit validé ;
-  2. Construit et publie les images multi-arch (`amd64` + `arm64`) sur Docker Hub avec les tags **`develop`** et **`sha-<court>`** (+ SBOM et provenance).
+  2. Construit et publie les deux variantes multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`develop`**, **`sha-<court>`**, **`assistant-develop`** et **`assistant-sha-<court>`** (+ SBOM et provenance).
 
 ### 2. Release SemVer (`patch` / `minor` / `major`) (`.github/workflows/release.yml`)
 
@@ -107,7 +117,7 @@ Déclenchement manuel depuis l'onglet **Actions ▸ Release & Publication Docker
 - Le workflow vérifie la qualité, les tests unitaires et les smoke tests Docker avant de :
   1. Incrémenter la version dans `package.json` / `package-lock.json` et créer le tag annoté `vX.Y.Z` ;
   2. Publier la **GitHub Release `vX.Y.Z`** avec notes de version auto-générées ;
-  3. Construire et publier les images multi-arch (`amd64` + `arm64`) sur Docker Hub avec les tags **`X.Y.Z`**, **`X.Y`**, **`X`** *(pour `>= 1.0.0`)* et **`latest`**, puis synchroniser la description Docker Hub depuis `README.md`.
+  3. Construire et publier les variantes multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`X.Y.Z`**, **`X.Y`**, **`X`** *(pour `>= 1.0.0`)*, **`latest`** et leurs équivalents **`assistant-*`**, puis synchroniser la description Docker Hub depuis `README.md`.
 
 ### Secrets à configurer sur GitHub
 

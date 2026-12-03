@@ -13,7 +13,7 @@ on:
           - minor
           - major
       publish_assistant:
-        description: Publier aussi l'image tout-en-un open-finance-assistant (avec Ollama embarqué)
+        description: Publier aussi la variante tout-en-un avec Ollama embarqué (tags assistant-*)
         type: boolean
         required: false
         default: true
@@ -167,9 +167,9 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
           if [ "${PUBLISH_ASSISTANT}" = "true" ]; then
-            echo 'targets_json=[{"target":"app","image":"open-finance"},{"target":"assistant","image":"open-finance-assistant"}]' >> "$GITHUB_OUTPUT"
+            echo 'targets_json=[{"target":"app","tag_prefix":""},{"target":"assistant","tag_prefix":"assistant-"}]' >> "$GITHUB_OUTPUT"
           else
-            echo 'targets_json=[{"target":"app","image":"open-finance"}]' >> "$GITHUB_OUTPUT"
+            echo 'targets_json=[{"target":"app","tag_prefix":""}]' >> "$GITHUB_OUTPUT"
           fi
 
           echo "Version : ${CURRENT} → ${NEXT} (${TAG})"
@@ -181,7 +181,7 @@ jobs:
             echo "### Simulation de release (dry_run = true)"
             echo "- Type de bump : \`${{ inputs.bump }}\`"
             echo "- Version calculée : \`${{ steps.bump.outputs.version }}\` (tag Git \`${{ steps.bump.outputs.tag }}\`)"
-            echo "- Tags Docker prévus : \`${{ steps.bump.outputs.version }}\`, \`${{ steps.bump.outputs.minor }}\`, \`latest\`"
+            echo "- Tags Docker prévus : \`${{ steps.bump.outputs.version }}\`, \`${{ steps.bump.outputs.minor }}\`, \`latest\` (et \`assistant-*\` si activé)"
             echo "- Aucun commit, aucun tag et aucun push Docker n'ont été effectués."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -208,9 +208,9 @@ jobs:
 
           NOTES_FOOTER=""
           if [ -n "${DOCKER_USER}" ]; then
-            NOTES_FOOTER=$'\n\n### Images Docker Hub\n\n```bash\n'"docker pull ${DOCKER_USER}/open-finance:${VERSION}"$'\n'"docker pull ${DOCKER_USER}/open-finance:latest"
+            NOTES_FOOTER=$'\n\n### Image Docker Hub\n\n```bash\n'"docker pull ${DOCKER_USER}/open-finance:${VERSION}"$'\n'"docker pull ${DOCKER_USER}/open-finance:latest"
             if [ "${PUBLISH_ASSISTANT}" = "true" ]; then
-              NOTES_FOOTER+=$'\n'"docker pull ${DOCKER_USER}/open-finance-assistant:${VERSION}"$'\n'"docker pull ${DOCKER_USER}/open-finance-assistant:latest"
+              NOTES_FOOTER+=$'\n'"docker pull ${DOCKER_USER}/open-finance:assistant-${VERSION}"$'\n'"docker pull ${DOCKER_USER}/open-finance:assistant-latest"
             fi
             NOTES_FOOTER+=$'\n```'
           fi
@@ -221,7 +221,7 @@ jobs:
             --notes "${NOTES_FOOTER}"
 
   publish-docker:
-    name: Publication Docker Hub (${{ matrix.variant.image }})
+    name: Publication Docker Hub (${{ matrix.variant.target }})
     needs: create-release
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
@@ -262,12 +262,12 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/${{ matrix.variant.image }}
+          images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           tags: |
-            type=raw,value=${{ needs.create-release.outputs.version }}
-            type=raw,value=${{ needs.create-release.outputs.minor }}
-            type=raw,value=${{ needs.create-release.outputs.major }},enable=${{ needs.create-release.outputs.major != '0' }}
-            type=raw,value=latest
+            type=raw,value=${{ matrix.variant.tag_prefix }}${{ needs.create-release.outputs.version }}
+            type=raw,value=${{ matrix.variant.tag_prefix }}${{ needs.create-release.outputs.minor }}
+            type=raw,value=${{ matrix.variant.tag_prefix }}${{ needs.create-release.outputs.major }},enable=${{ needs.create-release.outputs.major != '0' }}
+            type=raw,value=${{ matrix.variant.tag_prefix }}latest
 
       - name: Build et push multi-arch (amd64 + arm64)
         id: push
@@ -288,36 +288,37 @@ jobs:
           sbom: true
 
       - name: Mise à jour de la description Docker Hub
+        if: ${{ matrix.variant.target == 'app' }}
         uses: peter-evans/dockerhub-description@v4
         continue-on-error: true
         with:
           username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/${{ matrix.variant.image }}
+          repository: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           readme-filepath: ./README.md
 
       - name: Résumé de la release Docker Hub
         env:
           DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          IMAGE_NAME: ${{ matrix.variant.image }}
+          TAG_PREFIX: ${{ matrix.variant.tag_prefix }}
           VERSION: ${{ needs.create-release.outputs.version }}
           MINOR: ${{ needs.create-release.outputs.minor }}
           MAJOR: ${{ needs.create-release.outputs.major }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           {
-            echo "### Release Docker Hub publiée : \`${DOCKER_USER}/${IMAGE_NAME}\`"
+            echo "### Release Docker Hub publiée : \`${DOCKER_USER}/open-finance\` (\`${{ matrix.variant.target }}\`)"
             echo "- Version : \`${VERSION}\`"
             if [ "${MAJOR}" != "0" ]; then
-              echo "- Tags : \`${VERSION}\`, \`${MINOR}\`, \`${MAJOR}\`, \`latest\`"
+              echo "- Tags : \`${TAG_PREFIX}${VERSION}\`, \`${TAG_PREFIX}${MINOR}\`, \`${TAG_PREFIX}${MAJOR}\`, \`${TAG_PREFIX}latest\`"
             else
-              echo "- Tags : \`${VERSION}\`, \`${MINOR}\`, \`latest\`"
+              echo "- Tags : \`${TAG_PREFIX}${VERSION}\`, \`${TAG_PREFIX}${MINOR}\`, \`${TAG_PREFIX}latest\`"
             fi
             echo "- Plateformes : \`linux/amd64\`, \`linux/arm64\`"
             echo "- Digest : \`${DIGEST}\`"
             echo ""
             echo "\`\`\`bash"
-            echo "docker pull ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}"
-            echo "docker pull ${DOCKER_USER}/${IMAGE_NAME}:latest"
+            echo "docker pull ${DOCKER_USER}/open-finance:${TAG_PREFIX}${VERSION}"
+            echo "docker pull ${DOCKER_USER}/open-finance:${TAG_PREFIX}latest"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"

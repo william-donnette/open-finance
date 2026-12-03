@@ -142,7 +142,7 @@ jobs:
           git push -f origin refs/tags/develop
 
   publish-develop:
-    name: Publication Docker Hub develop (${{ matrix.variant.image }})
+    name: Publication Docker Hub develop (${{ matrix.variant.target }})
     needs: tag-develop
     if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
@@ -152,9 +152,9 @@ jobs:
       matrix:
         variant:
           - target: app
-            image: open-finance
+            tag_prefix: ""
           - target: assistant
-            image: open-finance-assistant
+            tag_prefix: "assistant-"
     steps:
       - name: Vérification des secrets Docker Hub
         id: check-secrets
@@ -168,7 +168,7 @@ jobs:
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Secrets DOCKERHUB_USERNAME et DOCKERHUB_TOKEN absents : publication Docker Hub ignorée."
             {
-              echo "### Publication Docker Hub ignorée (${{ matrix.variant.image }})"
+              echo "### Publication Docker Hub ignorée (${{ matrix.variant.target }})"
               echo "Configurez les secrets \`DOCKERHUB_USERNAME\` et \`DOCKERHUB_TOKEN\` dans **Settings ▸ Secrets and variables ▸ Actions** pour activer le push automatique."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -197,10 +197,10 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/${{ matrix.variant.image }}
+          images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           tags: |
-            type=raw,value=develop
-            type=raw,value=sha-${{ needs.tag-develop.outputs.short_sha }}
+            type=raw,value=${{ matrix.variant.tag_prefix }}develop
+            type=raw,value=${{ matrix.variant.tag_prefix }}sha-${{ needs.tag-develop.outputs.short_sha }}
 
       - name: Build et push multi-arch (amd64 + arm64)
         if: steps.check-secrets.outputs.configured == 'true'
@@ -225,17 +225,17 @@ jobs:
         if: steps.check-secrets.outputs.configured == 'true'
         env:
           DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          IMAGE_NAME: ${{ matrix.variant.image }}
+          TAG_PREFIX: ${{ matrix.variant.tag_prefix }}
           SHORT_SHA: ${{ needs.tag-develop.outputs.short_sha }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           {
-            echo "### Image \`develop\` publiée : \`${DOCKER_USER}/${IMAGE_NAME}\`"
-            echo "- Tags : \`develop\`, \`sha-${SHORT_SHA}\`"
+            echo "### Image \`${TAG_PREFIX}develop\` publiée : \`${DOCKER_USER}/open-finance\`"
+            echo "- Tags : \`${TAG_PREFIX}develop\`, \`${TAG_PREFIX}sha-${SHORT_SHA}\`"
             echo "- Plateformes : \`linux/amd64\`, \`linux/arm64\`"
             echo "- Digest : \`${DIGEST}\`"
             echo ""
             echo "\`\`\`bash"
-            echo "docker pull ${DOCKER_USER}/${IMAGE_NAME}:develop"
+            echo "docker pull ${DOCKER_USER}/open-finance:${TAG_PREFIX}develop"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"

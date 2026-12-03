@@ -4,8 +4,9 @@
 #   - Par défaut (léger, sans Ollama) : docker compose up -d
 #   - Tout-en-un avec Ollama intégré  : docker compose --profile assistant up -d
 #
-# Pour utiliser une image pré-construite depuis Docker Hub, définissez OPEN_FINANCE_IMAGE dans `.env`
-# (ex. OPEN_FINANCE_IMAGE=<votre-compte>/open-finance:latest).
+# Pour utiliser une image pré-construite depuis Docker Hub :
+#   - Variante légère    : willdonn/open-finance:latest
+#   - Variante assistant : willdonn/open-finance:assistant-latest
 
 services:
   open-finance:
@@ -13,7 +14,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: app
-    image: ${OPEN_FINANCE_IMAGE:-open-finance:latest}
+    image: ${OPEN_FINANCE_IMAGE:-willdonn/open-finance:latest}
     container_name: open-finance
     restart: unless-stopped
     init: true
@@ -43,7 +44,7 @@ services:
       context: .
       dockerfile: Dockerfile
       target: assistant
-    image: ${OPEN_FINANCE_ASSISTANT_IMAGE:-open-finance-assistant:latest}
+    image: ${OPEN_FINANCE_ASSISTANT_IMAGE:-willdonn/open-finance:assistant-latest}
     container_name: open-finance-assistant
     restart: unless-stopped
     init: true
