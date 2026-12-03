@@ -1,0 +1,24 @@
+@layer theme, base, antd, components, utilities;
+
+@import 'tailwindcss';
+
+html,
+body {
+	margin: 0;
+	min-height: 100%;
+}
+
+.page-container {
+	max-width: 1280px;
+	margin: 0 auto;
+}
+
+/* Réponses de l'assistant : Markdown simple */
+.chat-markdown p {
+	margin: 0 0 8px;
+}
+.chat-markdown ul,
+.chat-markdown ol {
+	margin: 0 0 8px;
+	padding-left: 20px;
+}

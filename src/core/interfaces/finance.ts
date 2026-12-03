@@ -105,3 +105,28 @@ export type HealthLevel = (typeof HEALTH_LEVELS)[number];
 
 export const CHAT_MODES = ['conseiller', 'objectifs'] as const;
 export type ChatMode = (typeof CHAT_MODES)[number];
+
+/** Fournisseurs d'API de synchronisation bancaire automatique pris en charge. */
+export const CONNECTOR_PROVIDERS = ['enable_banking'] as const;
+export type ConnectorProvider = (typeof CONNECTOR_PROVIDERS)[number];
+
+export const CONNECTION_STATUSES = ['active', 'expired', 'revoked', 'error'] as const;
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
+/** Indique si une donnée (`source`) provient d'une synchronisation bancaire automatique (hors reprises ponctuelles Maybe/Excel). */
+export const isSyncedSource = (source: string): boolean =>
+	source !== 'api:maybe' && (source.startsWith('api:') || source.startsWith('connecteur:'));
+
+/** Extrait le nom du connecteur de synchro depuis `source` (`api:enable_banking` → `enable_banking`), ou `null` hors synchro. */
+export const providerFromSource = (source: string): string | null => {
+	if (!isSyncedSource(source)) {
+		return null;
+	}
+	if (source.startsWith('api:')) {
+		return source.slice(4);
+	}
+	if (source.startsWith('connecteur:')) {
+		return source.slice(11);
+	}
+	return null;
+};

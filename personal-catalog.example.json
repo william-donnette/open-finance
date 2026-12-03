@@ -1,0 +1,46 @@
+{
+	"accounts": [
+		{
+			"key": "banque-courant",
+			"name": "Compte courant principal",
+			"institution": "Ma Banque",
+			"assetClass": "comptes_courants",
+			"envelope": "courant",
+			"excel": {"sheet": "Comptes Courants", "column": "Ma Banque"},
+			"manual": true
+		},
+		{
+			"key": "livret-a",
+			"name": "Livret A",
+			"institution": "Ma Banque",
+			"assetClass": "livrets",
+			"envelope": "livret",
+			"excel": {"sheet": "Livrets", "column": "Livret A"},
+			"annualRate": 0.03,
+			"manual": true
+		},
+		{
+			"key": "pea-etf",
+			"name": "PEA ETF Monde",
+			"institution": "Mon Courtier",
+			"assetClass": "etfs",
+			"envelope": "pea",
+			"excel": {"sheet": "ETFs", "column": "Mon Courtier"},
+			"manual": true
+		}
+	],
+	"loans": [
+		{
+			"key": "credit-immo",
+			"name": "Crédit immobilier",
+			"excelColumn": "Crédit Immo",
+			"monthlyPaymentCents": 85000
+		}
+	],
+	"profileDefaults": {
+		"fiDefinition": "regle_4_pourcent",
+		"seriousInvestmentStart": "2025-01-01",
+		"similarSalaryStart": "2025-01-01",
+		"yearStart": "2026-01-01"
+	}
+}

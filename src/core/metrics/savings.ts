@@ -11,10 +11,12 @@ export const emergencyFundMonths = ({
 
 export type EmergencyFundLevel = 'insuffisante' | 'correcte' | 'confortable';
 
+const DEFAULT_EMERGENCY_TARGET = {min: 3, max: 6} as const;
+
 /** Situe l'épargne de précaution par rapport à la cible (3 à 6 mois par défaut). */
 export const emergencyFundLevel = (
 	months: number,
-	target: {min: number; max: number} = {min: 3, max: 6}
+	target: Readonly<{min: number; max: number}> = DEFAULT_EMERGENCY_TARGET
 ): EmergencyFundLevel => {
 	if (months < target.min) {
 		return 'insuffisante';

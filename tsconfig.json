@@ -21,7 +21,8 @@
 			"@locales/*": ["../public/locales/*"],
 			"@*": ["./*"]
 		},
-		"incremental": true
+		"incremental": true,
+		"types": ["vitest/globals", "node"]
 	},
 	"include": [
 		"next-env.d.ts",

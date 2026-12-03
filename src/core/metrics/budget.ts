@@ -28,8 +28,8 @@ const EXPENSE_TYPES: ReadonlyArray<TransactionType> = ['depense', 'frais'];
 export const computeMonthlyBudget = (transactions: ReadonlyArray<BudgetTransaction>, month: MonthKey): MonthlyBudget => {
 	const ofMonth = transactions.filter((t) => monthOf(t.date) === month);
 	const incomeCents = sumCents(ofMonth.filter((t) => t.type === 'revenu').map((t) => t.amountCents));
-	const expensesCents = -sumCents(ofMonth.filter((t) => EXPENSE_TYPES.includes(t.type)).map((t) => t.amountCents));
-	const savingsCents = incomeCents - expensesCents;
+	const expensesCents = -sumCents(ofMonth.filter((t) => EXPENSE_TYPES.includes(t.type)).map((t) => t.amountCents)) || 0;
+	const savingsCents = incomeCents - expensesCents || 0;
 	return {month, incomeCents, expensesCents, savingsCents, savingsRate: ratio(savingsCents, incomeCents)};
 };
 

@@ -1,0 +1,32 @@
+# Dépendances et artefacts de build
+node_modules/
+.next/
+coverage/
+*.tsbuildinfo
+
+# Contrôle de version, CI, docs et configuration agent
+.git/
+.github/
+.claude/
+*.md
+LICENSE
+personal-catalog.example.json
+sonar-project.properties
+docker-compose*.yml
+
+# Données personnelles, secrets et sauvegardes (jamais dans une image publique)
+data/
+backups/
+*.db
+*.db-*
+*.ofbak
+.env
+.env.*
+!.env.example
+
+# Tests unitaires et outils de contrôle qualité (inutiles au runtime)
+checks/
+**/*.test.ts
+**/*.test.tsx
+vitest.config.*
+eslint.config.*
