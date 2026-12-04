@@ -35,7 +35,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build \
 	&& rm -rf /app/.next/cache \
-	&& node -e "require('esbuild').buildSync({entryPoints:['scripts/cli.ts'],bundle:true,platform:'node',format:'cjs',conditions:['react-server'],external:['better-sqlite3','drizzle-orm','exceljs','luxon','zod','tar','ollama','node-cron'],outfile:'/app/cli.cjs'})"
+	&& node -e "require('esbuild').buildSync({entryPoints:['scripts/cli.ts'],bundle:true,platform:'node',format:'cjs',conditions:['react-server'],external:['better-sqlite3','exceljs','node-cron'],outfile:'/app/cli.cjs'})"
 
 # ─── Étape 3 : base d'exécution minimale, sans compilateurs ni install global, non-root ───
 FROM node:${NODE_VERSION} AS runtime-base
