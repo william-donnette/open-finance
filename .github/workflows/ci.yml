@@ -179,7 +179,7 @@ jobs:
 
       - name: Configuration de QEMU (multi-architecture)
         if: steps.check-secrets.outputs.configured == 'true'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Configuration de Docker Buildx
         if: steps.check-secrets.outputs.configured == 'true'
