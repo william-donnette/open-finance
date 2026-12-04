@@ -260,7 +260,7 @@ jobs:
 
       - name: Génération des tags SemVer et latest
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           tags: |

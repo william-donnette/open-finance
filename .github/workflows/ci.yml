@@ -195,7 +195,7 @@ jobs:
       - name: Génération des métadonnées et tags OCI
         if: steps.check-secrets.outputs.configured == 'true'
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           tags: |
