@@ -289,7 +289,7 @@ jobs:
 
       - name: Mise à jour de la description Docker Hub
         if: ${{ matrix.variant.target == 'app' }}
-        uses: peter-evans/dockerhub-description@v4
+        uses: peter-evans/dockerhub-description@v5
         continue-on-error: true
         with:
           username: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
