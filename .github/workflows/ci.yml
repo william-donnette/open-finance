@@ -82,7 +82,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Build local de l'image légère (app)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: app
@@ -99,7 +99,7 @@ jobs:
 
       - name: Build local de l'image tout-en-un (assistant) sur main
         if: ${{ github.ref == 'refs/heads/main' }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: assistant
@@ -205,7 +205,7 @@ jobs:
       - name: Build et push multi-arch (amd64 + arm64)
         if: steps.check-secrets.outputs.configured == 'true'
         id: push
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.variant.target }}
