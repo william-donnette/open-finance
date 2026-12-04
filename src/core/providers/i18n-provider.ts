@@ -4,7 +4,7 @@ import {Settings} from 'luxon';
 
 /** Provider i18n de Refine branché sur i18next ; la langue pilote aussi le format des dates Luxon. */
 export const i18nProviderBuilder = (t: TFunction, i18n: I18n): I18nProvider => ({
-	translate: (key: string, options?: Record<string, unknown>) => String(t(key, options)),
+	translate: (key: string, options?: Record<string, unknown>) => String(options ? t(key, options) : t(key)),
 	changeLocale: (lang: string) => {
 		Settings.defaultLocale = lang;
 		return i18n.changeLanguage(lang);
