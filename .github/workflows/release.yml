@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Récupération du dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Installation de Node.js ${{ env.NODE_VERSION }}
         uses: actions/setup-node@v4
@@ -89,7 +89,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Récupération du dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configuration de Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -138,7 +138,7 @@ jobs:
       targets_json: ${{ steps.bump.outputs.targets_json }}
     steps:
       - name: Récupération du dépôt complet
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -242,7 +242,7 @@ jobs:
           fi
 
       - name: Récupération du tag ${{ needs.create-release.outputs.tag }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.create-release.outputs.tag }}
 

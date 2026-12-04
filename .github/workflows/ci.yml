@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Récupération du dépôt (historique complet pour SonarQube Cloud)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Récupération du dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configuration de Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -127,7 +127,7 @@ jobs:
       short_sha: ${{ steps.meta.outputs.short_sha }}
     steps:
       - name: Récupération du dépôt
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -175,7 +175,7 @@ jobs:
 
       - name: Récupération du dépôt
         if: steps.check-secrets.outputs.configured == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Configuration de QEMU (multi-architecture)
         if: steps.check-secrets.outputs.configured == 'true'
