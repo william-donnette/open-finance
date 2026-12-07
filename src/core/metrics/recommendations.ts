@@ -1,5 +1,7 @@
 import type {AssetClassCode} from '@core/interfaces/finance';
+import type {BestAccount} from './account-interest';
 import type {AllocationScore} from './class-performance';
+import type {PrepaymentAdvice} from './debts';
 import type {GoalPlan, InvestmentVehicle} from './goals';
 import type {IdleCash} from './savings';
 
@@ -18,13 +20,26 @@ export type Recommendation =
 			vehicle: InvestmentVehicle;
 			targetDate: string;
 	  }
+	| {kind: 'rembourser_credit'; loanName: string; outstandingCents: number; rate: number; safeRate: number; interestSavedCents: number | null}
 	| {kind: 'objectif_sous_finance'; goalId: number; goalName: string; missingMonthlyCents: number; targetDate: string}
-	| {kind: 'renforcer_classe'; assetClass: AssetClassCode; score: number};
+	| {
+			kind: 'renforcer_classe';
+			assetClass: AssetClassCode;
+			score: number;
+			/** Compte de la classe au meilleur rendement mesuré, `null` faute d'intérêts saisis par compte */
+			accountName: string | null;
+			accountYield: number | null;
+	  };
 
 const MIN_IDLE_CASH_CENTS = 10_000;
 const MAX_RECOMMENDATIONS = 5;
 
-/** Construit 3 à 5 actions par ordre d'importance : sécurité, objectifs, puis optimisation. */
+/**
+ * Construit 3 à 5 actions par ordre d'importance : sécurité, objectifs, puis optimisation.
+ * La classe à renforcer est accompagnée du compte où verser (meilleur rendement mesuré de la classe).
+ * Un crédit plus cher que le meilleur placement sans risque passe avant le placement de l'argent qui dort :
+ * le rembourser « rapporte » son taux, sans risque.
+ */
 export const buildRecommendations = ({
 	idleCash,
 	savingsAccountRate,
@@ -35,6 +50,8 @@ export const buildRecommendations = ({
 	goalNames,
 	goalDates,
 	allocationScores,
+	bestAccounts = new Map(),
+	loanAdvices = [],
 }: {
 	idleCash: IdleCash;
 	savingsAccountRate: number;
@@ -45,6 +62,10 @@ export const buildRecommendations = ({
 	goalNames: ReadonlyMap<number, string>;
 	goalDates: ReadonlyMap<number, string>;
 	allocationScores: ReadonlyArray<AllocationScore>;
+	/** Compte à privilégier dans chaque classe (meilleur rendement mesuré) */
+	bestAccounts?: ReadonlyMap<AssetClassCode, BestAccount>;
+	/** Conseil de remboursement anticipé de chaque crédit en cours */
+	loanAdvices?: ReadonlyArray<{name: string; outstandingCents: number; annualRate: number | null; advice: PrepaymentAdvice}>;
 }): Array<Recommendation> => {
 	const recommendations: Array<Recommendation> = [];
 
@@ -56,6 +77,18 @@ export const buildRecommendations = ({
 			targetMonths: emergencyTargetMonths,
 		});
 	}
+	for (const loan of loanAdvices) {
+		if (loan.advice.verdict === 'rembourser' && loan.annualRate !== null) {
+			recommendations.push({
+				kind: 'rembourser_credit',
+				loanName: loan.name,
+				outstandingCents: loan.outstandingCents,
+				rate: loan.annualRate,
+				safeRate: savingsAccountRate,
+				interestSavedCents: loan.advice.interestSavedCents,
+			});
+		}
+	}
 	if (idleCash.excessCents >= MIN_IDLE_CASH_CENTS) {
 		recommendations.push({
 			kind: 'placer_argent_qui_dort',
@@ -65,9 +98,12 @@ export const buildRecommendations = ({
 		});
 	}
 	for (const plan of goalPlans) {
+		if (plan.status !== 'futur' || !plan.requiredMonthlyCents) {
+			continue;
+		}
 		const goalName = goalNames.get(plan.id) ?? '';
 		const targetDate = goalDates.get(plan.id) ?? '';
-		if (plan.status === 'en_retard' && plan.requiredMonthlyCents !== null) {
+		if ((plan.coverage ?? 0) < 0.999) {
 			recommendations.push({
 				kind: 'objectif_sous_finance',
 				goalId: plan.id,
@@ -75,7 +111,7 @@ export const buildRecommendations = ({
 				missingMonthlyCents: plan.requiredMonthlyCents - plan.fundedMonthlyCents,
 				targetDate,
 			});
-		} else if (plan.status === 'a_l_heure' && plan.requiredMonthlyCents) {
+		} else {
 			recommendations.push({
 				kind: 'financer_objectif',
 				goalId: plan.id,
@@ -88,7 +124,14 @@ export const buildRecommendations = ({
 	}
 	const best = [...allocationScores].sort((a, b) => b.score - a.score)[0];
 	if (best && best.score > 0) {
-		recommendations.push({kind: 'renforcer_classe', assetClass: best.code, score: best.score});
+		const account = bestAccounts.get(best.code);
+		recommendations.push({
+			kind: 'renforcer_classe',
+			assetClass: best.code,
+			score: best.score,
+			accountName: account?.name ?? null,
+			accountYield: account?.annualYield ?? null,
+		});
 	}
 	return recommendations.slice(0, MAX_RECOMMENDATIONS);
 };

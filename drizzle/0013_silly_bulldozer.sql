@@ -1,0 +1,1 @@
+ALTER TABLE `transactions` ADD `asset_account_id` integer REFERENCES accounts(id);

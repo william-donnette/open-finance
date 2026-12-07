@@ -1,3 +1,4 @@
+import {withAccount} from '@server/http/account-route';
 import {exportAllToCsv} from '@server/backup/csv-export';
 import {getDb} from '@server/db/client';
 import {handle} from '@server/http/responses';
@@ -7,7 +8,7 @@ import {NextResponse} from 'next/server';
 export const dynamic = 'force-dynamic';
 
 /** Télécharge l'export complet de la base au format CSV (UTF-8 BOM, séparateur ';', réimportable). */
-export async function GET(): Promise<NextResponse> {
+async function handleGet(): Promise<NextResponse> {
 	return handle(() => {
 		const {csv} = exportAllToCsv(getDb());
 		const filename = `open-finance-${DateTime.now().toISODate()}.csv`;
@@ -21,3 +22,5 @@ export async function GET(): Promise<NextResponse> {
 		});
 	});
 }
+
+export const GET = withAccount(handleGet);

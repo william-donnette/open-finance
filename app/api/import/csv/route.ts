@@ -1,3 +1,4 @@
+import {withAccount} from '@server/http/account-route';
 import {importAllFromCsv} from '@server/backup/csv-export';
 import {getDb} from '@server/db/client';
 import {BadRequestError, handle} from '@server/http/responses';
@@ -6,7 +7,7 @@ import {NextResponse, type NextRequest} from 'next/server';
 const MAX_SIZE = 50 * 1024 * 1024;
 
 /** Réimporte un fichier CSV complet Open Finance (`dryRun=true` pour aperçu, `replace=true` pour remplacement complet). */
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function handlePost(request: NextRequest): Promise<NextResponse> {
 	return handle(async () => {
 		const form = await request.formData();
 		const file = form.get('file');
@@ -22,3 +23,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 		return NextResponse.json(importAllFromCsv(getDb(), content, {dryRun, replace}));
 	});
 }
+
+export const POST = withAccount(handlePost);

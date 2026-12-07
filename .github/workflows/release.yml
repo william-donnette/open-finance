@@ -322,3 +322,13 @@ jobs:
             echo "docker pull ${DOCKER_USER}/open-finance:${TAG_PREFIX}latest"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  publish-desktop:
+    name: Installateurs de bureau (Electron)
+    needs: create-release
+    if: ${{ !inputs.dry_run }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.create-release.outputs.tag }}

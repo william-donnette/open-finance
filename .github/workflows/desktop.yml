@@ -1,0 +1,76 @@
+name: Version de bureau (Electron)
+
+# Installateurs non signés (Windows NSIS, macOS DMG, Linux AppImage), construits chacun sur son système.
+# - Appelé par release.yml après la création de la GitHub Release : les installateurs y sont joints.
+# - Lancement manuel : installateurs disponibles en artefacts du workflow (et joints à la release si `tag` est fourni).
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag de la release (vX.Y.Z) à compléter avec les installateurs
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag d'une release existante à compléter (facultatif)
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  build:
+    name: Installateur ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Construction de l'installateur
+        run: npm run electron:dist
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Artefacts
+        uses: actions/upload-artifact@v5
+        with:
+          name: open-finance-${{ matrix.os }}
+          path: |
+            dist/electron/*.exe
+            dist/electron/*.dmg
+            dist/electron/*.AppImage
+          if-no-files-found: error
+
+      - name: Ajout à la release
+        if: ${{ inputs.tag != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          shopt -s nullglob
+          gh release upload "${TAG}" dist/electron/*.exe dist/electron/*.dmg dist/electron/*.AppImage --clobber

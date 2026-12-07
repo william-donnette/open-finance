@@ -1,5 +1,5 @@
-import {CURRENCY} from '@config';
 import {normalizeZero} from '@core/metrics/money';
+import {useDisplayCurrency} from '@core/providers/display-currency';
 import {DateTime} from 'luxon';
 import {useTranslation} from 'react-i18next';
 
@@ -20,20 +20,25 @@ export interface CurrencyFormatters {
 	readonly date: (iso: string | null | undefined) => string;
 }
 
-/** Formats monétaires, pourcentages et dates dans la langue de l'interface (sans jamais afficher `-0`). */
+/**
+ * Formats monétaires, pourcentages et dates dans la langue de l'interface (sans jamais afficher `-0`).
+ * Les montants, calculés en euros, sont affichés dans la devise choisie dans les paramètres au dernier taux connu.
+ */
 export const useCurrency = (): CurrencyFormatters => {
 	const {i18n} = useTranslation();
+	const {currency: CURRENCY, rate} = useDisplayCurrency();
+	const display = (cents: number): number => (cents * rate) / 100;
 	const locale = i18n.language === 'en' ? 'en-GB' : 'fr-FR';
 	const full = new Intl.NumberFormat(locale, {style: 'currency', currency: CURRENCY});
 	const short = new Intl.NumberFormat(locale, {style: 'currency', currency: CURRENCY, maximumFractionDigits: 0});
 	return {
-		money: (cents) => (cents === null || cents === undefined ? '—' : full.format(normalizeZero(cents / 100, 2))),
-		moneyShort: (cents) => (cents === null || cents === undefined ? '—' : short.format(normalizeZero(cents / 100, 0))),
+		money: (cents) => (cents === null || cents === undefined ? '—' : full.format(normalizeZero(display(cents), 2))),
+		moneyShort: (cents) => (cents === null || cents === undefined ? '—' : short.format(normalizeZero(display(cents), 0))),
 		moneyDelta: (cents) => {
 			if (cents === null || cents === undefined) {
 				return '—';
 			}
-			const euros = normalizeZero(cents / 100, 0);
+			const euros = normalizeZero(display(cents), 0);
 			return new Intl.NumberFormat(locale, {
 				style: 'currency',
 				currency: CURRENCY,

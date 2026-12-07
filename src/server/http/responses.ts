@@ -1,5 +1,6 @@
 import 'server-only';
 import {NotFoundError} from '@server/services/goals-write';
+import {NoAccountError} from '@server/tenancy/account-context';
 import {NextResponse} from 'next/server';
 import {ZodError, z} from 'zod';
 
@@ -13,6 +14,9 @@ export const errorResponse = (error: unknown): NextResponse => {
 	}
 	if (error instanceof NotFoundError) {
 		return NextResponse.json({message: error.message}, {status: 404});
+	}
+	if (error instanceof NoAccountError) {
+		return NextResponse.json({message: error.message, code: 'AUTH_REQUIRED'}, {status: 401});
 	}
 	if (error instanceof BadRequestError) {
 		return NextResponse.json({message: error.message}, {status: 400});

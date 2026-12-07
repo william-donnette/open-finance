@@ -1,0 +1,23 @@
+# Caddy : HTTPS automatique (Let's Encrypt) devant Open Finance, qui gère lui-même la connexion et la double
+# authentification (AUTH_ENABLED=true). Le nom de domaine vient du fichier .env.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$OPEN_FINANCE_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# Serveur MCP fermé depuis Internet (clés d'API sans second facteur) : utilisable sur le serveur lui-même.
+	# Pour l'ouvrir, supprimez ce bloc ; chaque clé reste liée à un compte et vérifiée dans sa base.
+	@mcp path /api/mcp /api/mcp/*
+	respond @mcp 403
+
+	reverse_proxy open-finance:3000 {
+		# Adresse réelle du client, réécrite ici (jamais celle envoyée par le client) : limites de tentatives par adresse
+		header_up X-Real-IP {remote_host}
+	}
+}

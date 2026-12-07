@@ -1,0 +1,65 @@
+# Open Finance accessible à distance, en mode multi-comptes (voir README.md de ce dossier).
+#
+#   Internet ──HTTPS──▶ Caddy ──▶ Open Finance (connexion + double authentification obligatoire)
+#
+# Seul Caddy publie des ports (80 et 443). Open Finance reste sur le réseau interne.
+# Préparation : sh setup.sh (génère .env, démarre et crée le premier compte).
+
+name: open-finance-remote
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL manquant dans .env}
+      OPEN_FINANCE_DOMAIN: ${OPEN_FINANCE_DOMAIN:?OPEN_FINANCE_DOMAIN manquant dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - open-finance
+    networks:
+      - edge
+
+  open-finance:
+    image: ${OPEN_FINANCE_IMAGE:-willdonn/open-finance:latest}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      DATA_DIR: /data
+      BACKUP_DIR: /backups
+      TZ: ${TZ:-Europe/Paris}
+      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE manquant dans .env}
+      # Seul le nom public est accepté (protection DNS rebinding et CSRF de l'application)
+      OPEN_FINANCE_ALLOWED_HOSTS: ${OPEN_FINANCE_DOMAIN}
+      # Mode multi-comptes : un compte par utilisateur, double authentification obligatoire
+      AUTH_ENABLED: "true"
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET manquant dans .env}
+      AUTH_BASE_URL: https://${OPEN_FINANCE_DOMAIN}
+      AUTH_ALLOW_SIGNUP: "false"
+      # Adresse du client transmise par Caddy : limites de tentatives de connexion par adresse
+      AUTH_IP_HEADER: x-real-ip
+    volumes:
+      - open_finance_data:/data
+      - open_finance_backups:/backups
+    networks:
+      - edge
+
+networks:
+  edge:
+
+volumes:
+  caddy_data:
+  caddy_config:
+  open_finance_data:
+  open_finance_backups:

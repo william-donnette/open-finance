@@ -1,4 +1,5 @@
 import 'server-only';
+import {currentAccount} from '@server/tenancy/account-context';
 import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {CsvImportResultDto} from '@core/interfaces/api';
@@ -6,7 +7,7 @@ import {normalizeZero, toCents} from '@core/metrics/money';
 import {runChecks} from '@server/checks/run-checks';
 import type {Db} from '@server/db/client';
 import * as schema from '@server/db/schema';
-import {BACKUP_DIR} from '@server/env';
+
 import {ensureReferenceData, sourceIdOf} from '@server/importers/writer';
 import {and, asc, eq} from 'drizzle-orm';
 import {DateTime} from 'luxon';
@@ -111,7 +112,6 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 	const loanSnapRows = db.select().from(schema.loanSnapshots).orderBy(asc(schema.loanSnapshots.date), asc(schema.loanSnapshots.id)).all();
 	const balanceRows = db.select().from(schema.balanceSnapshots).orderBy(asc(schema.balanceSnapshots.date), asc(schema.balanceSnapshots.id)).all();
 	const perfRows = db.select().from(schema.performanceSnapshots).orderBy(asc(schema.performanceSnapshots.month), asc(schema.performanceSnapshots.id)).all();
-	const controlRows = db.select().from(schema.controlValues).orderBy(asc(schema.controlValues.month), asc(schema.controlValues.id)).all();
 	const catRows = db.select().from(schema.categories).orderBy(asc(schema.categories.group), asc(schema.categories.name)).all();
 	const txRows = db.select().from(schema.transactions).orderBy(asc(schema.transactions.date), asc(schema.transactions.id)).all();
 	const planRows = db.select().from(schema.budgetPlans).orderBy(asc(schema.budgetPlans.month), asc(schema.budgetPlans.id)).all();
@@ -122,17 +122,13 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 	const profileRows = db.select().from(schema.profile).all();
 	const chatRows = db.select().from(schema.chatMessages).orderBy(asc(schema.chatMessages.id)).all();
 	const alertRows = db.select().from(schema.dataAlerts).orderBy(asc(schema.dataAlerts.id)).all();
-	const syncRows = db.select().from(schema.syncRuns).orderBy(asc(schema.syncRuns.id)).all();
 	const reportRows = db.select().from(schema.monthlyReports).orderBy(asc(schema.monthlyReports.month)).all();
-	const connRows = db.select().from(schema.bankConnections).orderBy(asc(schema.bankConnections.id)).all();
-	const linkRows = db.select().from(schema.accountLinks).orderBy(asc(schema.accountLinks.id)).all();
 
 	const instName = new Map(instRows.map((r) => [r.id, r.name]));
 	const classCode = new Map(classRows.map((r) => [r.id, r.code]));
 	const accById = new Map(accRows.map((r) => [r.id, r]));
 	const loanById = new Map(loanRows.map((r) => [r.id, r]));
 	const catById = new Map(catRows.map((r) => [r.id, r]));
-	const connById = new Map(connRows.map((r) => [r.id, r]));
 
 	const parts: Array<{name: string; headers: ReadonlyArray<string>; rows: Array<ReadonlyArray<string | number | boolean | null | undefined>>}> = [
 		{
@@ -327,11 +323,6 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 			]),
 		},
 		{
-			name: 'valeurs_controle',
-			headers: ['type', 'cle', 'mois', 'valeur_eur', 'source'],
-			rows: controlRows.map((r) => [r.kind, r.key, r.month, fmtEur(r.valueCents), r.source]),
-		},
-		{
 			name: 'alertes',
 			headers: ['cle', 'controle', 'gravite', 'message', 'compte_cle', 'mois', 'statut', 'cree_le', 'mis_a_jour_le'],
 			rows: alertRows.map((r) => [
@@ -347,11 +338,6 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 			]),
 		},
 		{
-			name: 'historique_synchros',
-			headers: ['connecteur', 'debut', 'fin', 'statut', 'resume_json', 'erreur'],
-			rows: syncRows.map((r) => [r.connector, r.startedAt, r.finishedAt, r.status, r.summary ? JSON.stringify(r.summary) : '', r.error]),
-		},
-		{
 			name: 'rapports_mensuels',
 			headers: ['mois', 'conseils', 'html', 'cree_le'],
 			rows: reportRows.map((r) => [r.month, r.advice, r.html, r.createdAt]),
@@ -360,39 +346,6 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 			name: 'historique_assistant',
 			headers: ['mode', 'role', 'contenu', 'tool_calls_json', 'tool_name', 'cree_le'],
 			rows: chatRows.map((r) => [r.mode, r.role, r.content, r.toolCalls ? JSON.stringify(r.toolCalls) : '', r.toolName, r.createdAt]),
-		},
-		{
-			name: 'connexions_bancaires',
-			headers: ['fournisseur', 'session_id', 'etablissement', 'pays', 'statut', 'valide_jusqu_au', 'derniere_synchro', 'derniere_erreur', 'cree_le', 'mis_a_jour_le'],
-			rows: connRows.map((r) => [
-				r.provider,
-				r.sessionId,
-				r.institutionName,
-				r.country,
-				r.status,
-				r.validUntil,
-				r.lastSyncedAt,
-				r.lastError,
-				r.createdAt,
-				r.updatedAt,
-			]),
-		},
-		{
-			name: 'liens_comptes',
-			headers: ['fournisseur', 'connexion_session_id', 'external_id', 'nom_externe', 'iban', 'devise', 'type_compte', 'compte_cle', 'synchro_active', 'derniere_synchro', 'cree_le'],
-			rows: linkRows.map((r) => [
-				r.provider,
-				r.connectionId ? (connById.get(r.connectionId)?.sessionId ?? '') : '',
-				r.externalId,
-				r.externalName,
-				r.iban,
-				r.currency,
-				r.accountType,
-				r.accountId ? (accById.get(r.accountId)?.key ?? '') : '',
-				r.syncEnabled,
-				r.lastSyncedAt,
-				r.createdAt,
-			]),
 		},
 	];
 
@@ -405,7 +358,7 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 
 	const headerComments = [
 		`# OPEN-FINANCE-CSV;version=${FORMAT_VERSION};schema_version=${currentSchemaVersion()};exported_at=${new Date().toISOString()}`,
-		'# Export complet Open Finance (UTF-8 BOM, separateur ";", montants en euros). Reimportable integralement dans Import ou via CLI.',
+		'# Export complet Open Finance (UTF-8 BOM, separateur ";", montants en euros). Reimportable integralement dans Parametres ou via CLI.',
 	].join('\r\n');
 
 	const body = parts.map((part) => buildSection(part.name, part.headers, part.rows)).join('\r\n\r\n');
@@ -414,7 +367,7 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 
 /** Écrit l'export CSV complet sur disque et renvoie son chemin absolu. */
 export const exportCsvToFile = (db: Db, destination?: string): string => {
-	const file = path.resolve(destination ?? path.join(BACKUP_DIR, `open-finance-${DateTime.now().toISODate()}.csv`));
+	const file = path.resolve(/* turbopackIgnore: true */ destination ?? path.join(currentAccount().backupDir, `open-finance-${DateTime.now().toISODate()}.csv`));
 	mkdirSync(path.dirname(file), {recursive: true});
 	writeFileSync(file, exportAllToCsv(db).csv, 'utf8');
 	return file;
@@ -563,24 +516,31 @@ export const importAllFromCsv = (
 			if (replace) {
 				// Suppression en ordre inverse des clés étrangères
 				const clearOrder = [
-					schema.accountLinks,
-					schema.bankConnections,
 					schema.monthlyReports,
-					schema.syncRuns,
 					schema.dataAlerts,
+					schema.auditLog,
+					schema.apiKeys,
+					schema.proposals,
 					schema.chatMessages,
+					schema.conversations,
 					schema.goals,
 					schema.monthlySummaries,
 					schema.budgetActuals,
 					schema.budgetTemplates,
+					schema.plannedExpenses,
 					schema.budgetPlans,
+					schema.holdings,
+					schema.instrumentPrices,
+					schema.instruments,
+					schema.fxRates,
 					schema.transactions,
+					schema.categoryRules,
 					schema.categories,
-					schema.controlValues,
 					schema.performanceSnapshots,
 					schema.balanceSnapshots,
 					schema.loanSnapshots,
 					schema.loans,
+					schema.documents,
 					schema.accounts,
 					schema.assetClasses,
 					schema.institutions,
@@ -934,22 +894,7 @@ export const importAllFromCsv = (
 				countSection('objectifs');
 			}
 
-			// 16. Valeurs de contrôle
-			for (const row of sections.get('valeurs_controle') ?? []) {
-				const valueCents = parseEur(row.valeur_eur);
-				if (!row.type || !row.cle || !row.mois || valueCents === null) {
-					skipped++;
-					continue;
-				}
-				const values = {kind: row.type, key: row.cle, month: row.mois, valueCents, source: row.source || 'import:csv'};
-				tx.insert(schema.controlValues)
-					.values(values)
-					.onConflictDoUpdate({target: [schema.controlValues.kind, schema.controlValues.key, schema.controlValues.month], set: values})
-					.run();
-				countSection('valeurs_controle');
-			}
-
-			// 17. Alertes
+			// 16. Alertes
 			for (const row of sections.get('alertes') ?? []) {
 				if (!row.cle || !row.controle) {
 					skipped++;
@@ -970,33 +915,7 @@ export const importAllFromCsv = (
 				countSection('alertes');
 			}
 
-			// 18. Historique des synchros
-			for (const row of sections.get('historique_synchros') ?? []) {
-				if (!row.connecteur || !row.debut) {
-					skipped++;
-					continue;
-				}
-				const existing = tx
-					.select({id: schema.syncRuns.id})
-					.from(schema.syncRuns)
-					.where(and(eq(schema.syncRuns.connector, row.connecteur), eq(schema.syncRuns.startedAt, row.debut)))
-					.get();
-				if (!existing) {
-					tx.insert(schema.syncRuns)
-						.values({
-							connector: row.connecteur,
-							startedAt: row.debut,
-							finishedAt: row.fin || null,
-							status: row.statut || 'succes',
-							summary: row.resume_json ? (JSON.parse(row.resume_json) as Record<string, number>) : null,
-							error: row.erreur || null,
-						})
-						.run();
-				}
-				countSection('historique_synchros');
-			}
-
-			// 19. Rapports mensuels
+			// 17. Rapports mensuels
 			for (const row of sections.get('rapports_mensuels') ?? []) {
 				if (!row.mois || !row.html) {
 					skipped++;
@@ -1012,7 +931,7 @@ export const importAllFromCsv = (
 				countSection('rapports_mensuels');
 			}
 
-			// 20. Historique de l'assistant
+			// 18. Historique de l'assistant
 			for (const row of sections.get('historique_assistant') ?? []) {
 				if (!row.mode || !row.role) {
 					skipped++;
@@ -1046,55 +965,6 @@ export const importAllFromCsv = (
 						.run();
 				}
 				countSection('historique_assistant');
-			}
-
-			// 21. Connexions bancaires
-			for (const row of sections.get('connexions_bancaires') ?? []) {
-				if (!row.fournisseur || !row.session_id) {
-					skipped++;
-					continue;
-				}
-				const values = {
-					provider: row.fournisseur,
-					sessionId: row.session_id,
-					institutionName: row.etablissement || 'Banque',
-					country: row.pays || null,
-					status: row.statut || 'active',
-					validUntil: row.valide_jusqu_au || null,
-					lastSyncedAt: row.derniere_synchro || null,
-					lastError: row.derniere_erreur || null,
-					...(row.cree_le ? {createdAt: row.cree_le} : {}),
-					...(row.mis_a_jour_le ? {updatedAt: row.mis_a_jour_le} : {}),
-				};
-				tx.insert(schema.bankConnections).values(values).onConflictDoUpdate({target: schema.bankConnections.sessionId, set: values}).run();
-				countSection('connexions_bancaires');
-			}
-			const connIdBySession = new Map(tx.select({id: schema.bankConnections.id, sessionId: schema.bankConnections.sessionId}).from(schema.bankConnections).all().map((c) => [c.sessionId, c.id]));
-
-			// 22. Liens de comptes
-			for (const row of sections.get('liens_comptes') ?? []) {
-				if (!row.fournisseur || !row.external_id) {
-					skipped++;
-					continue;
-				}
-				const values = {
-					provider: row.fournisseur,
-					connectionId: row.connexion_session_id ? (connIdBySession.get(row.connexion_session_id) ?? null) : null,
-					externalId: row.external_id,
-					externalName: row.nom_externe || row.external_id,
-					iban: row.iban || null,
-					currency: row.devise || 'EUR',
-					accountType: row.type_compte || null,
-					accountId: row.compte_cle ? (accountIdByKey.get(row.compte_cle) ?? null) : null,
-					syncEnabled: parseBool(row.synchro_active, true),
-					lastSyncedAt: row.derniere_synchro || null,
-					...(row.cree_le ? {createdAt: row.cree_le} : {}),
-				};
-				tx.insert(schema.accountLinks)
-					.values(values)
-					.onConflictDoUpdate({target: [schema.accountLinks.provider, schema.accountLinks.externalId], set: values})
-					.run();
-				countSection('liens_comptes');
 			}
 
 			if (dryRun) {

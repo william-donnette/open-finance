@@ -1,43 +1,221 @@
 'use client';
 
-import {FileAddOutlined} from '@ant-design/icons';
-import {useAction} from '@core/hooks/useAction';
+import {CheckCircleOutlined, ClockCircleOutlined, EyeOutlined} from '@ant-design/icons';
 import {useCurrency} from '@core/hooks/useCurrency';
-import {List, ShowButton, useTable} from '@refinedev/antd';
+import {useMetric} from '@core/hooks/useMetric';
+import type {MonthlyReportItemDto} from '@core/interfaces/api';
+import {List} from '@refinedev/antd';
 import {useTranslate} from '@refinedev/core';
+import {STATUS_COLORS} from '@theme';
+import KpiCard from '@ui/kpi-card';
+import {signVisual} from '@ui/metric-tone';
+import PageState from '@ui/page-state';
 import {compareText} from '@ui/table-sorters';
-import {Button, Table} from 'antd';
+import TrendValue from '@ui/trend-value';
+import {Button, Col, Row, Space, Table, Tag, Tooltip, Typography} from 'antd';
+import Link from 'next/link';
 import type {FunctionComponent} from 'react';
 
-interface ReportRow {
-	id: number;
-	month: string;
-	advice: string | null;
-	createdAt: string;
-}
-
-/** Rapports mensuels générés le 1er du mois (ou à la demande pour le mois écoulé). */
+/**
+ * Rapports mensuels : tous les mois depuis les premières données, toujours calculés et à jour, avec revenus,
+ * entrées, sorties et variation du total des soldes sur le mois.
+ */
 const ReportsPage: FunctionComponent = () => {
 	const translate = useTranslate();
-	const {month, date} = useCurrency();
-	const generate = useAction('actions/report', 'reports.generated');
-	const {tableProps, tableQuery} = useTable<ReportRow>({resource: 'reports', sorters: {initial: [{field: 'month', order: 'desc'}]}, syncWithLocation: false});
+	const {money, month} = useCurrency();
+	const reports = useMetric<Array<MonthlyReportItemDto>>('monthly-reports');
 
 	return (
-		<List
-			title={translate('reports.title')}
-			headerButtons={
-				<Button type="primary" icon={<FileAddOutlined />} loading={generate.isRunning} onClick={() => void generate.run().then(() => tableQuery.refetch())}>
-					{translate('reports.generate')}
-				</Button>
-			}
-		>
-			<Table<ReportRow> {...tableProps} rowKey="id" size="small">
-				<Table.Column<ReportRow> dataIndex="month" title={translate('reports.month')} sorter={(a, b) => compareText(a.month, b.month)} render={(key: string) => month(key)} />
-				<Table.Column<ReportRow> dataIndex="createdAt" title={translate('reports.createdAt')} sorter={(a, b) => compareText(a.createdAt, b.createdAt)} render={(value: string) => date(value)} />
-				<Table.Column<ReportRow> dataIndex="advice" title={translate('reports.advice')} sorter={(a, b) => Number(Boolean(a.advice)) - Number(Boolean(b.advice))} render={(advice: string | null) => translate(advice ? 'reports.withAdvice' : 'reports.withoutAdvice')} />
-				<Table.Column<ReportRow> key="actions" render={(_, row) => <ShowButton hideText size="small" recordItemId={row.id} />} />
-			</Table>
+		<List title={translate('reports.title')}>
+			<Space orientation="vertical" size="middle" className="w-full">
+				<Typography.Text type="secondary">{translate('reports.subtitle')}</Typography.Text>
+				<PageState
+					isLoading={reports.isLoading}
+					isError={reports.isError}
+					errorTitle={translate('errors.loading')}
+				>
+					{(() => {
+						const rows = reports.data ?? [];
+						const latest = rows.find((item) => !item.current) ?? rows[0];
+						const savingsTone = latest ? signVisual(latest.savingsNetCents) : undefined;
+						const changeTone = latest ? signVisual(latest.balanceChangeCents ?? 0) : undefined;
+						return (
+							<Space orientation="vertical" size="middle" className="w-full">
+								{latest && (
+									<Row gutter={[16, 16]}>
+										<Col xs={24} sm={8}>
+											<KpiCard
+												title={translate('reports.income')}
+												value={money(latest.incomeCents)}
+												hint={translate('reports.latestMonth', {
+													month: month(latest.month),
+												})}
+												tone={latest.incomeCents > 0 ? 'good' : 'neutral'}
+											/>
+										</Col>
+										<Col xs={24} sm={8}>
+											<KpiCard
+												title={translate('reports.savingsNet')}
+												value={`${latest.savingsNetCents > 0 ? '+' : ''}${money(latest.savingsNetCents)}`}
+												hint={translate('reports.latestMonth', {
+													month: month(latest.month),
+												})}
+												tone={savingsTone?.tone}
+												trend={savingsTone?.trend}
+											/>
+										</Col>
+										<Col xs={24} sm={8}>
+											<KpiCard
+												title={translate('reports.balanceChange')}
+												value={
+													latest.balanceChangeCents === null
+														? '—'
+														: `${latest.balanceChangeCents > 0 ? '+' : ''}${money(latest.balanceChangeCents)}`
+												}
+												hint={translate('reports.latestMonth', {
+													month: month(latest.month),
+												})}
+												tone={changeTone?.tone}
+												trend={changeTone?.trend}
+											/>
+										</Col>
+									</Row>
+								)}
+								<Table<MonthlyReportItemDto>
+									dataSource={rows}
+									rowKey="month"
+									size="small"
+									scroll={{x: 'max-content'}}
+									pagination={{pageSize: 24, hideOnSinglePage: true}}
+								>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="month"
+							title={translate('reports.month')}
+							sorter={(a, b) => compareText(a.month, b.month)}
+							render={(key: string, row) => (
+								<Space size={6}>
+									<Link href={`/reports/${key}`}>{month(key)}</Link>
+									{row.current && (
+										<Tag
+											color={STATUS_COLORS.warning}
+											icon={<ClockCircleOutlined />}
+										>
+											{translate('reports.inProgress')}
+										</Tag>
+									)}
+								</Space>
+							)}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="incomeCents"
+							align="right"
+							title={translate('reports.income')}
+							sorter={(a, b) => a.incomeCents - b.incomeCents}
+							render={(cents: number) => money(cents)}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="inflowsCents"
+							align="right"
+							title={translate('reports.inflows')}
+							sorter={(a, b) => a.inflowsCents - b.inflowsCents}
+							render={(cents: number) => money(cents)}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="outflowsCents"
+							align="right"
+							title={translate('reports.outflows')}
+							sorter={(a, b) => a.outflowsCents - b.outflowsCents}
+							render={(cents: number) => money(cents)}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="savingsNetCents"
+							align="right"
+							title={translate('reports.savingsNet')}
+							sorter={(a, b) => a.savingsNetCents - b.savingsNetCents}
+							render={(cents: number) => {
+								if (cents === 0) {
+									return <Typography.Text type="secondary">—</Typography.Text>;
+								}
+								const visual = signVisual(cents);
+								return (
+									<TrendValue
+										value={`${cents > 0 ? '+' : ''}${money(cents)}`}
+										tone={visual.tone}
+										trend={visual.trend}
+										strong
+									/>
+								);
+							}}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							dataIndex="balanceChangeCents"
+							align="right"
+							title={translate('reports.balanceChange')}
+							sorter={(a, b) =>
+								(a.balanceChangeCents ?? 0) - (b.balanceChangeCents ?? 0)
+							}
+							render={(cents: number | null) => {
+								if (cents === null) {
+									return <Typography.Text type="secondary">—</Typography.Text>;
+								}
+								const visual = signVisual(cents);
+								return (
+									<TrendValue
+										value={`${cents > 0 ? '+' : ''}${money(cents)}`}
+										tone={visual.tone}
+										trend={visual.trend}
+									/>
+								);
+							}}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							key="reachedGoals"
+							title={translate('reports.reachedGoals')}
+							render={(_, row) =>
+								row.reachedGoals.length === 0 ? (
+									<Typography.Text type="secondary">—</Typography.Text>
+								) : (
+									<Space size={[4, 4]} wrap>
+										{row.reachedGoals.map((goal) => (
+											<Tooltip
+												key={goal.id}
+												title={translate('reports.reachedGoalTooltip', {
+													spent: money(goal.spentCents),
+													target: money(goal.targetCents),
+												})}
+											>
+												<Link href={`/transactions?goalId=${goal.id}`}>
+													<Tag
+														color="success"
+														icon={<CheckCircleOutlined />}
+														className="!m-0"
+													>
+														{goal.name}
+													</Tag>
+												</Link>
+											</Tooltip>
+										))}
+									</Space>
+								)
+							}
+						/>
+						<Table.Column<MonthlyReportItemDto>
+							key="actions"
+							align="right"
+							render={(_, row) => (
+								<Link href={`/reports/${row.month}`}>
+									<Button size="small" icon={<EyeOutlined />}>
+										{translate('reports.view')}
+									</Button>
+								</Link>
+							)}
+						/>
+								</Table>
+							</Space>
+						);
+					})()}
+				</PageState>
+			</Space>
 		</List>
 	);
 };

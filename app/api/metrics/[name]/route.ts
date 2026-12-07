@@ -1,3 +1,4 @@
+import {withAccount} from '@server/http/account-route';
 import {currentMonth, isMonthKey} from '@core/metrics/months';
 import {getDb} from '@server/db/client';
 import {handle} from '@server/http/responses';
@@ -6,34 +7,64 @@ import {
 	getBudget,
 	getBudgetForecast,
 	getBudgetHistory,
+	getDebts,
 	getFiStatus,
 	getGoals,
 	getOverview,
 	getPatrimony,
 } from '@server/services/analytics';
+import {getBudgetInsights, getBudgetSuggestion} from '@server/services/budget-insights';
+import {getAccountDetail, getAssetClassDetail, getLoanDetail} from '@server/services/details';
 import {loadFinanceData} from '@server/services/finance-data';
-import {openAlertCounts} from '@server/services/health';
+import {getHealthSummary} from '@server/services/health';
+import {getPositions} from '@server/services/market';
+import {getGains} from '@server/services/gains';
+import {getPortfolioAt, getPortfolioHistory} from '@server/services/portfolio';
 import {DateTime} from 'luxon';
 import {NextResponse, type NextRequest} from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-const boundedInt = (raw: string | null, fallback: number, max: number): number => {
+const boundedInt = (raw: string | null, fallback: number, max: number, min = 1): number => {
 	const value = Number(raw ?? fallback);
-	return Number.isInteger(value) && value > 0 ? Math.min(value, max) : fallback;
+	return Number.isInteger(value) && value >= min ? Math.min(value, max) : fallback;
 };
 
-/** Indicateurs calculés : `/api/metrics/<overview|patrimony|budget|budget-forecast|budget-history|accounts|goals|fi>`. */
-export async function GET(request: NextRequest, {params}: {params: Promise<{name: string}>}): Promise<NextResponse> {
+/** Indicateurs calculés : `/api/metrics/<overview|patrimony|budget|budget-forecast|budget-history|budget-suggestion|budget-insights|accounts|goals|debts|fi|positions|portfolio|portfolio-history|gains>`. */
+async function handleGet(request: NextRequest, {params}: {params: Promise<{name: string}>}): Promise<NextResponse> {
 	return handle(async () => {
 		const db = getDb();
-		const data = loadFinanceData(db);
 		const today = DateTime.now();
 		const search = request.nextUrl.searchParams;
 		const month = search.get('month');
-		switch ((await params).name) {
+		const name = (await params).name;
+		if (name === 'positions') {
+			return NextResponse.json(getPositions(db, today));
+		}
+		if (name === 'portfolio') {
+			return NextResponse.json(getPortfolioAt(db, search.get('date') ?? today.toISODate() ?? ''));
+		}
+		if (name === 'gains') {
+			return NextResponse.json(getGains(db, search.get('year') ?? undefined, today));
+		}
+		if (name === 'portfolio-history') {
+			return NextResponse.json(getPortfolioHistory(db, today));
+		}
+		if (name === 'account-detail') {
+			return NextResponse.json(
+				getAccountDetail(db, Number(search.get('id')), boundedInt(search.get('months'), 0, 120, 0), today)
+			);
+		}
+		if (name === 'asset-class-detail') {
+			return NextResponse.json(getAssetClassDetail(db, search.get('code') ?? '', today));
+		}
+		if (name === 'loan-detail') {
+			return NextResponse.json(getLoanDetail(db, Number(search.get('id')), today));
+		}
+		const data = loadFinanceData(db);
+		switch (name) {
 			case 'overview':
-				return NextResponse.json(getOverview(data, today, openAlertCounts(db)));
+				return NextResponse.json(getOverview(data, today, getHealthSummary(db, today)));
 			case 'patrimony':
 				return NextResponse.json(getPatrimony(data, today));
 			case 'budget':
@@ -43,9 +74,15 @@ export async function GET(request: NextRequest, {params}: {params: Promise<{name
 			case 'budget-history':
 				return NextResponse.json(getBudgetHistory(data));
 			case 'accounts':
-				return NextResponse.json(getAccountYields(data, boundedInt(search.get('months'), 12, 60), today));
+				return NextResponse.json(getAccountYields(data, boundedInt(search.get('months'), 0, 120, 0), today));
 			case 'goals':
 				return NextResponse.json(getGoals(data, today));
+			case 'debts':
+				return NextResponse.json(getDebts(data, today));
+			case 'budget-suggestion':
+				return NextResponse.json(getBudgetSuggestion(data, today));
+			case 'budget-insights':
+				return NextResponse.json(getBudgetInsights(data, month && isMonthKey(month) ? month : currentMonth(today), today));
 			case 'fi':
 				return NextResponse.json(getFiStatus(data, today));
 			default:
@@ -53,3 +90,5 @@ export async function GET(request: NextRequest, {params}: {params: Promise<{name
 		}
 	});
 }
+
+export const GET = withAccount(handleGet);

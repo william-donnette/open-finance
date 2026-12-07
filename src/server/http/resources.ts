@@ -1,5 +1,5 @@
 import 'server-only';
-import {ALERT_STATUSES, ASSET_CLASS_CODES, AVERAGE_WINDOWS, CATEGORY_GROUPS, ENVELOPES, SOURCE_RANK, TRANSACTION_TYPES} from '@core/interfaces/finance';
+import {ALERT_STATUSES, ASSET_CLASS_CODES, AVERAGE_WINDOWS, CATEGORY_GROUPS, DOCUMENT_TYPES, ENVELOPES, SOURCE_RANK, TRANSACTION_TYPES} from '@core/interfaces/finance';
 import {isMonthKey} from '@core/metrics/months';
 import {
 	accounts,
@@ -9,14 +9,18 @@ import {
 	budgetTemplates,
 	categories,
 	dataAlerts,
+	documents,
 	goals,
 	institutions,
+	loans,
 	monthlyReports,
-	syncRuns,
+	plannedExpenses,
 	transactions,
 } from '@server/db/schema';
-import {assetClassIdOf, ensureInstitution, ensureReferenceData, sourceIdOf} from '@server/importers/writer';
-import {createGoal, updateGoal} from '@server/services/goals-write';
+import {assetClassIdOf, emptyReport, ensureInstitution, ensureReferenceData, sourceIdOf, upsertBalance} from '@server/importers/writer';
+import {deleteDocument} from '@server/documents/store';
+import {deleteMonthlyReport} from '@server/reports/storage';
+import {createGoal, deleteGoal, updateGoal} from '@server/services/goals-write';
 import {eq} from 'drizzle-orm';
 import {z} from 'zod';
 import type {CrudResource} from './crud';
@@ -29,6 +33,9 @@ const accountCreate = z.object({
 	annualRate: z.number().min(0).max(0.5).nullable().optional(),
 	currency: z.string().trim().length(3).default('EUR'),
 	manual: z.boolean().default(true),
+	/** Solde ou valeur estimée initiale (en centimes), enregistrée à `initialDate` (aujourd'hui par défaut) */
+	initialValueCents: z.number().int().min(0).optional(),
+	initialDate: z.string().date().optional(),
 });
 
 const accountUpdate = z
@@ -51,6 +58,26 @@ const assetClassUpdate = z
 		expectedNetReturn: z.number().min(-0.5).max(0.5),
 		valueAverageWindow: z.enum(AVERAGE_WINDOWS),
 		gainAverageWindow: z.enum(AVERAGE_WINDOWS),
+		enabled: z.boolean(),
+	})
+	.partial();
+
+/** Modification d'un crédit depuis la page Crédits : nom, mensualité (centimes) et taux annuel (décimal). */
+const loanUpdate = z
+	.object({
+		name: z.string().trim().min(1).max(120),
+		monthlyPaymentCents: z.number().int().min(0).nullable(),
+		annualRate: z.number().min(0).max(0.5).nullable(),
+	})
+	.partial();
+
+/** Reclassement manuel d'un document : type, compte, établissement, note (le fichier lui-même est immuable). */
+const documentUpdate = z
+	.object({
+		type: z.enum(DOCUMENT_TYPES),
+		accountId: z.number().int().positive().nullable(),
+		institution: z.string().trim().max(120).nullable(),
+		note: z.string().trim().max(2000).nullable(),
 	})
 	.partial();
 
@@ -73,19 +100,31 @@ const transactionCreate = z.object({
 	amountCents: z.number().int(),
 	label: z.string().trim().min(1).max(200),
 	categoryId: z.number().int().nullable().optional(),
+	goalId: z.number().int().positive().nullable().optional(),
 	type: z.enum(TRANSACTION_TYPES).default('depense'),
 });
 
-const transactionUpdate = z.object({type: z.enum(TRANSACTION_TYPES), categoryId: z.number().int().nullable(), quarantined: z.boolean()}).partial();
+const transactionUpdate = z
+	.object({
+		type: z.enum(TRANSACTION_TYPES),
+		categoryId: z.number().int().nullable(),
+		goalId: z.number().int().positive().nullable(),
+		assetAccountId: z.number().int().positive().nullable(),
+		quarantined: z.boolean(),
+	})
+	.partial();
+
+const plannedExpenseInput = z.object({
+	name: z.string().trim().min(1).max(120),
+	month: z.string().refine(isMonthKey, 'Mois attendu au format AAAA-MM'),
+	amountCents: z.number().int().positive().max(100_000_000),
+	categoryId: z.number().int().positive().nullable().optional(),
+	note: z.string().trim().max(500).nullable().optional(),
+});
 
 /** Ressources Refine exposées en CRUD (`/api/<nom>`), avec les écritures autorisées pour chacune. */
 export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
-	goals: {
-		table: goals,
-		create: (db, body) => createGoal(db, body),
-		update: (db, id, body) => updateGoal(db, id, body),
-		remove: true,
-	},
+	goals: {table: goals, create: createGoal, update: updateGoal, remove: deleteGoal},
 	accounts: {
 		table: accounts,
 		create: (db, body) => {
@@ -97,20 +136,32 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 				.toLowerCase()
 				.replace(/[^a-z0-9]+/g, '-')
 				.replace(/^-|-$/g, '');
-			return db
-				.insert(accounts)
-				.values({
-					key: `${slug || 'compte'}-${Date.now().toString(36)}`,
-					name: input.name,
-					institutionId: ensureInstitution(db, input.institutionName),
-					assetClassId: assetClassIdOf(db, input.assetClass),
-					envelope: input.envelope,
-					annualRate: input.annualRate ?? null,
-					currency: input.currency.toUpperCase(),
-					manual: input.manual,
-				})
-				.returning()
-				.get();
+			return db.transaction((tx) => {
+				const created = tx
+					.insert(accounts)
+					.values({
+						key: `${slug || 'compte'}-${Date.now().toString(36)}`,
+						name: input.name,
+						institutionId: ensureInstitution(tx, input.institutionName),
+						assetClassId: assetClassIdOf(tx, input.assetClass),
+						envelope: input.envelope,
+						annualRate: input.annualRate ?? null,
+						currency: input.currency.toUpperCase(),
+						manual: input.manual,
+					})
+					.returning()
+					.get();
+				if (input.initialValueCents !== undefined) {
+					const date = input.initialDate ?? new Date().toISOString().slice(0, 10);
+					upsertBalance(tx, emptyReport(), {
+						accountId: created.id,
+						date,
+						valueCents: input.initialValueCents,
+						source: {label: 'saisie', kind: 'saisie'},
+					});
+				}
+				return created;
+			});
 		},
 		update: (db, id, body) => db.update(accounts).set(accountUpdate.parse(body)).where(eq(accounts.id, id)).returning().get(),
 	},
@@ -119,6 +170,10 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 		update: (db, id, body) => db.update(assetClasses).set(assetClassUpdate.parse(body)).where(eq(assetClasses.id, id)).returning().get(),
 	},
 	institutions: {table: institutions},
+	loans: {
+		table: loans,
+		update: (db, id, body) => db.update(loans).set(loanUpdate.parse(body)).where(eq(loans.id, id)).returning().get(),
+	},
 	categories: {
 		table: categories,
 		create: (db, body) => db.insert(categories).values(categoryInput.parse(body)).returning().get(),
@@ -137,6 +192,13 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 				.get(),
 		update: (db, id, body) =>
 			db.update(budgetPlans).set({...budgetPlanInput.partial().parse(body), source: 'saisie'}).where(eq(budgetPlans.id, id)).returning().get(),
+		remove: true,
+	},
+	// Dépenses ponctuelles prévues (voyage, cadeaux, travaux) : prévisionnel, provisions et rapport mensuel
+	'planned-expenses': {
+		table: plannedExpenses,
+		create: (db, body) => db.insert(plannedExpenses).values(plannedExpenseInput.parse(body)).returning().get(),
+		update: (db, id, body) => db.update(plannedExpenses).set(plannedExpenseInput.partial().parse(body)).where(eq(plannedExpenses.id, id)).returning().get(),
 		remove: true,
 	},
 	'budget-templates': {
@@ -164,6 +226,9 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 		table: transactions,
 		create: (db, body) => {
 			const input = transactionCreate.parse(body);
+			if (input.goalId != null && !['depense', 'frais'].includes(input.type)) {
+				throw new Error('Seules les dépenses peuvent être liées à un objectif');
+			}
 			return db
 				.insert(transactions)
 				.values({
@@ -172,7 +237,9 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 					amountCents: input.amountCents,
 					label: input.label,
 					categoryId: input.categoryId ?? null,
+					goalId: input.goalId ?? null,
 					type: input.type,
+					categoryOrigin: 'utilisateur',
 					source: 'saisie',
 					sourceRank: SOURCE_RANK.saisie,
 					sourceId: sourceIdOf('saisie', input.accountId, input.date, input.amountCents, input.label, Date.now()),
@@ -180,7 +247,31 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 				.returning()
 				.get();
 		},
-		update: (db, id, body) => db.update(transactions).set(transactionUpdate.parse(body)).where(eq(transactions.id, id)).returning().get(),
+		update: (db, id, body) => {
+			const input = transactionUpdate.parse(body);
+			const existing = db.select({type: transactions.type}).from(transactions).where(eq(transactions.id, id)).get();
+			const effectiveType = input.type ?? existing?.type;
+			if (input.goalId != null && effectiveType && !['depense', 'frais'].includes(effectiveType)) {
+				throw new Error('Seules les dépenses peuvent être liées à un objectif');
+			}
+			const clearGoal = input.type !== undefined && !['depense', 'frais'].includes(input.type) && input.goalId === undefined;
+			// Une catégorie, un type, un objectif ou un bien corrigé à la main n'est plus jamais recalculé automatiquement
+			const manual =
+				input.categoryId !== undefined ||
+				input.type !== undefined ||
+				input.goalId !== undefined ||
+				input.assetAccountId !== undefined;
+			return db
+				.update(transactions)
+				.set({
+					...input,
+					...(clearGoal ? {goalId: null} : {}),
+					...(manual ? {categoryOrigin: 'utilisateur'} : {}),
+				})
+				.where(eq(transactions.id, id))
+				.returning()
+				.get();
+		},
 		remove: true,
 	},
 	'balance-snapshots': {table: balanceSnapshots},
@@ -194,6 +285,16 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 				.returning()
 				.get(),
 	},
-	reports: {table: monthlyReports},
-	'sync-runs': {table: syncRuns},
+	reports: {table: monthlyReports, remove: deleteMonthlyReport},
+	documents: {
+		table: documents,
+		update: (db, id, body) =>
+			db
+				.update(documents)
+				.set(documentUpdate.parse(body))
+				.where(eq(documents.id, id))
+				.returning()
+				.get(),
+		remove: deleteDocument,
+	},
 };

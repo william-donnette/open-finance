@@ -16,7 +16,8 @@ export interface CrudResource {
 	readonly table: SQLiteTable & {id: SQLiteColumn};
 	readonly create?: (db: Db, body: unknown) => unknown;
 	readonly update?: (db: Db, id: number, body: unknown) => unknown;
-	readonly remove?: boolean;
+	/** `true` : suppression de la ligne ; une fonction remplace la suppression par défaut (fichiers associés…) */
+	readonly remove?: boolean | ((db: Db, id: number) => void);
 }
 
 const RESERVED = ['_start', '_end', '_sort', '_order'];
@@ -119,7 +120,11 @@ export const itemHandlers = (resource: CrudResource) => {
 				const db = getDb();
 				const id = idSchema.parse((await params).id);
 				const row = find(db, id);
-				db.delete(resource.table).where(eq(resource.table.id, id)).run();
+				if (typeof resource.remove === 'function') {
+					resource.remove(db, id);
+				} else {
+					db.delete(resource.table).where(eq(resource.table.id, id)).run();
+				}
 				return NextResponse.json(row);
 			}),
 	};

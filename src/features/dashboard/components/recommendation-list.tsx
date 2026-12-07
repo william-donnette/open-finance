@@ -4,7 +4,6 @@ import {normalizeZero} from '@core/metrics/money';
 import type {Recommendation} from '@core/metrics/recommendations';
 import {useTranslate} from '@refinedev/core';
 import {Empty, List, Typography} from 'antd';
-import Link from 'next/link';
 import type {FunctionComponent} from 'react';
 
 interface RecommendationListProps {
@@ -37,6 +36,14 @@ const RecommendationList: FunctionComponent<RecommendationListProps> = ({recomme
 					vehicle: translate(`goals.vehicles.${recommendation.vehicle}`),
 					date: month(recommendation.targetDate),
 				});
+			case 'rembourser_credit':
+				return translate('recommendations.rembourser_credit', {
+					loan: recommendation.loanName,
+					amount: moneyShort(recommendation.outstandingCents),
+					rate: percent(recommendation.rate, 2),
+					safeRate: percent(recommendation.safeRate, 2),
+					saved: moneyShort(recommendation.interestSavedCents),
+				});
 			case 'objectif_sous_finance':
 				return translate('recommendations.objectif_sous_finance', {
 					goal: recommendation.goalName,
@@ -44,10 +51,17 @@ const RecommendationList: FunctionComponent<RecommendationListProps> = ({recomme
 					date: month(recommendation.targetDate),
 				});
 			case 'renforcer_classe':
-				return translate('recommendations.renforcer_classe', {
-					assetClass: translate(`assetClasses.${recommendation.assetClass}`),
-					score: percent(recommendation.score, 0),
-				});
+				return recommendation.accountName
+					? translate('recommendations.renforcer_classe_compte', {
+							assetClass: translate(`assetClasses.${recommendation.assetClass}`),
+							score: percent(recommendation.score, 0),
+							account: recommendation.accountName,
+							yield: percent(recommendation.accountYield, 2),
+						})
+					: translate('recommendations.renforcer_classe', {
+							assetClass: translate(`assetClasses.${recommendation.assetClass}`),
+							score: percent(recommendation.score, 0),
+						});
 		}
 	};
 
@@ -55,18 +69,15 @@ const RecommendationList: FunctionComponent<RecommendationListProps> = ({recomme
 		return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={translate('dashboard.noRecommendation')} />;
 	}
 	return (
-		<>
-			<List
-				size="small"
-				dataSource={[...recommendations]}
-				renderItem={(recommendation, index) => (
-					<List.Item key={index}>
-						<List.Item.Meta avatar={<BulbOutlined />} description={<Typography.Text>{textOf(recommendation)}</Typography.Text>} />
-					</List.Item>
-				)}
-			/>
-			<Link href="/advisor">{translate('dashboard.askAdvisor')}</Link>
-		</>
+		<List
+			size="small"
+			dataSource={[...recommendations]}
+			renderItem={(recommendation, index) => (
+				<List.Item key={index}>
+					<List.Item.Meta avatar={<BulbOutlined />} description={<Typography.Text>{textOf(recommendation)}</Typography.Text>} />
+				</List.Item>
+			)}
+		/>
 	);
 };
 

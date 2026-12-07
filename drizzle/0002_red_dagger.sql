@@ -1,0 +1,1 @@
+ALTER TABLE `loans` ADD `annual_rate` real;

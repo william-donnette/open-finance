@@ -1,7 +1,9 @@
 import 'server-only';
+import {currentAccount} from '@server/tenancy/account-context';
 import {closeDb, getDbHandle, type Db} from '@server/db/client';
 import * as schema from '@server/db/schema';
-import {BACKUP_DIR, DATA_DIR, DATABASE_PATH, readBackupPassphrase} from '@server/env';
+import {readBackupPassphrase} from '@server/env';
+import {ensureReferenceData} from '@server/importers/writer';
 import {createCipheriv, createDecipheriv, randomBytes, scryptSync} from 'node:crypto';
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -13,7 +15,7 @@ import type {SQLiteTable} from 'drizzle-orm/sqlite-core';
 /**
  * Sauvegarde : archive `open-finance-AAAA-MM-JJ.ofbak` = tar.gz chiffré en AES-256-GCM (clé dérivée de la phrase
  * de passe par scrypt). Contenu : copie cohérente de la base (API de sauvegarde SQLite, jamais une copie du fichier
- * en cours d'écriture), `import/`, `.env`, `reports/` et un export JSON complet avec `schema_version`.
+ * en cours d'écriture), `import/`, `documents/`, `.env`, `reports/` et un export JSON complet avec `schema_version`.
  * Format de l'en-tête : `OFBAK1` | sel (16 o) | IV (12 o) | tag (16 o) | données chiffrées.
  */
 
@@ -27,30 +29,37 @@ const TABLES: ReadonlyArray<[string, SQLiteTable]> = [
 	['institutions', schema.institutions],
 	['asset_classes', schema.assetClasses],
 	['accounts', schema.accounts],
+	['documents', schema.documents],
 	['loans', schema.loans],
 	['loan_snapshots', schema.loanSnapshots],
 	['balance_snapshots', schema.balanceSnapshots],
+	['instruments', schema.instruments],
+	['instrument_prices', schema.instrumentPrices],
+	['holdings', schema.holdings],
+	['fx_rates', schema.fxRates],
 	['performance_snapshots', schema.performanceSnapshots],
-	['control_values', schema.controlValues],
 	['categories', schema.categories],
+	['category_rules', schema.categoryRules],
 	['transactions', schema.transactions],
 	['budget_plans', schema.budgetPlans],
 	['budget_templates', schema.budgetTemplates],
+	['planned_expenses', schema.plannedExpenses],
 	['budget_actuals', schema.budgetActuals],
 	['monthly_summaries', schema.monthlySummaries],
 	['goals', schema.goals],
 	['profile', schema.profile],
+	['conversations', schema.conversations],
 	['chat_messages', schema.chatMessages],
+	['proposals', schema.proposals],
+	['api_keys', schema.apiKeys],
+	['audit_log', schema.auditLog],
 	['data_alerts', schema.dataAlerts],
-	['sync_runs', schema.syncRuns],
 	['monthly_reports', schema.monthlyReports],
-	['bank_connections', schema.bankConnections],
-	['account_links', schema.accountLinks],
 ];
 
 /** Version de schéma : nombre de migrations Drizzle appliquées par ce code. */
 export const currentSchemaVersion = (): number => {
-	const journal = path.resolve(process.env.MIGRATIONS_DIR ?? './drizzle', 'meta', '_journal.json');
+	const journal = path.resolve(/* turbopackIgnore: true */ process.env.MIGRATIONS_DIR ?? './drizzle', 'meta', '_journal.json');
 	// _journal.json : fichier généré par drizzle-kit
 	const content = JSON.parse(readFileSync(journal, 'utf8')) as {entries: Array<unknown>};
 	return content.entries.length;
@@ -99,7 +108,7 @@ export const exportData = (db: Db): {schema_version: number; exported_at: string
 });
 
 export const exportJson = (db: Db, destination?: string): string => {
-	const file = path.resolve(destination ?? path.join(BACKUP_DIR, `open-finance-${DateTime.now().toISODate()}.json`));
+	const file = path.resolve(/* turbopackIgnore: true */ destination ?? path.join(/* turbopackIgnore: true */ currentAccount().backupDir, `open-finance-${DateTime.now().toISODate()}.json`));
 	mkdirSync(path.dirname(file), {recursive: true});
 	writeFileSync(file, JSON.stringify(exportData(db), null, 2), 'utf8');
 	return file;
@@ -128,21 +137,21 @@ export const importJson = (db: Db, file: string): void => {
 export const createBackup = async ({passphrase, destination}: {passphrase?: string; destination?: string} = {}): Promise<string> => {
 	const secret = requirePassphrase(passphrase);
 	const {sqlite, db} = getDbHandle();
-	const staging = mkdtempSync(path.join(tmpdir(), 'open-finance-backup-'));
+	const staging = mkdtempSync(path.join(/* turbopackIgnore: true */ tmpdir(), 'open-finance-backup-'));
 	try {
-		await sqlite.backup(path.join(staging, 'open-finance.db'));
-		writeFileSync(path.join(staging, 'export.json'), JSON.stringify(exportData(db)), 'utf8');
-		for (const entry of ['import', 'reports', '.env']) {
-			const source = path.join(DATA_DIR, entry);
-			if (existsSync(source)) {
-				cpSync(source, path.join(staging, entry), {recursive: true});
+		await sqlite.backup(path.join(/* turbopackIgnore: true */ staging, 'open-finance.db'));
+		writeFileSync(path.join(/* turbopackIgnore: true */ staging, 'export.json'), JSON.stringify(exportData(db)), 'utf8');
+		for (const entry of ['import', 'reports', 'documents', '.env']) {
+			const source = path.join(/* turbopackIgnore: true */ currentAccount().dataDir, entry);
+			if (existsSync(/* turbopackIgnore: true */ source)) {
+				cpSync(/* turbopackIgnore: true */ source, path.join(/* turbopackIgnore: true */ staging, entry), {recursive: true});
 			}
 		}
-		const tarball = path.join(staging, '..', `${path.basename(staging)}.tgz`);
+		const tarball = path.join(/* turbopackIgnore: true */ staging, '..', `${path.basename(staging)}.tgz`);
 		await tar.c({gzip: true, file: tarball, cwd: staging}, readdirSync(staging));
-		const directory = path.resolve(destination ?? BACKUP_DIR);
+		const directory = path.resolve(/* turbopackIgnore: true */ destination ?? currentAccount().backupDir);
 		mkdirSync(directory, {recursive: true});
-		const file = path.join(directory, `open-finance-${DateTime.now().toFormat('yyyy-MM-dd-HHmmss')}.ofbak`);
+		const file = path.join(/* turbopackIgnore: true */ directory, `open-finance-${DateTime.now().toFormat('yyyy-MM-dd-HHmmss')}.ofbak`);
 		writeFileSync(file, encrypt(readFileSync(tarball), secret));
 		unlinkSync(tarball);
 		return file;
@@ -157,28 +166,28 @@ export const createBackup = async ({passphrase, destination}: {passphrase?: stri
  */
 export const restoreBackup = async ({archive, passphrase}: {archive: string; passphrase?: string}): Promise<void> => {
 	const secret = requirePassphrase(passphrase);
-	const staging = mkdtempSync(path.join(tmpdir(), 'open-finance-restore-'));
+	const staging = mkdtempSync(path.join(/* turbopackIgnore: true */ tmpdir(), 'open-finance-restore-'));
 	try {
-		const tarball = path.join(staging, 'archive.tgz');
+		const tarball = path.join(/* turbopackIgnore: true */ staging, 'archive.tgz');
 		writeFileSync(tarball, decrypt(readFileSync(archive), secret));
-		const extracted = path.join(staging, 'content');
+		const extracted = path.join(/* turbopackIgnore: true */ staging, 'content');
 		mkdirSync(extracted);
 		await tar.x({file: tarball, cwd: extracted});
 		// export.json : écrit par createBackup
-		const manifest = JSON.parse(readFileSync(path.join(extracted, 'export.json'), 'utf8')) as {schema_version: number};
+		const manifest = JSON.parse(readFileSync(path.join(/* turbopackIgnore: true */ extracted, 'export.json'), 'utf8')) as {schema_version: number};
 		if (manifest.schema_version > currentSchemaVersion()) {
 			throw new Error(`Sauvegarde en version de schéma ${manifest.schema_version}, plus récente que l'application (${currentSchemaVersion()}) : mettez le code à jour.`);
 		}
 		closeDb();
 		for (const suffix of ['', '-wal', '-shm']) {
-			rmSync(`${DATABASE_PATH}${suffix}`, {force: true});
+			rmSync(`${currentAccount().databasePath}${suffix}`, {force: true});
 		}
-		mkdirSync(path.dirname(DATABASE_PATH), {recursive: true});
-		cpSync(path.join(extracted, 'open-finance.db'), DATABASE_PATH);
-		for (const entry of ['import', 'reports', '.env']) {
-			const source = path.join(extracted, entry);
+		mkdirSync(path.dirname(currentAccount().databasePath), {recursive: true});
+		cpSync(path.join(/* turbopackIgnore: true */ extracted, 'open-finance.db'), currentAccount().databasePath);
+		for (const entry of ['import', 'reports', 'documents', '.env']) {
+			const source = path.join(/* turbopackIgnore: true */ extracted, entry);
 			if (existsSync(source)) {
-				cpSync(source, path.join(DATA_DIR, entry), {recursive: true});
+				cpSync(source, path.join(/* turbopackIgnore: true */ currentAccount().dataDir, entry), {recursive: true});
 			}
 		}
 		// Réouverture : applique les migrations si l'archive est plus ancienne
@@ -196,7 +205,7 @@ const prune = (directory: string, keep: number): void => {
 		.filter((f) => f.endsWith('.ofbak'))
 		.sort((a, b) => a.localeCompare(b));
 	for (const file of files.slice(0, Math.max(0, files.length - keep))) {
-		unlinkSync(path.join(directory, file));
+		unlinkSync(path.join(/* turbopackIgnore: true */ directory, file));
 	}
 };
 
@@ -209,15 +218,34 @@ export const runAutomaticBackup = async (today: DateTime = DateTime.now()): Prom
 		console.warn('Sauvegarde automatique ignorée : BACKUP_PASSPHRASE non configurée.');
 		return null;
 	}
-	const daily = path.join(BACKUP_DIR, 'quotidiennes');
-	const monthly = path.join(BACKUP_DIR, 'mensuelles');
+	const daily = path.join(/* turbopackIgnore: true */ currentAccount().backupDir, 'quotidiennes');
+	const monthly = path.join(/* turbopackIgnore: true */ currentAccount().backupDir, 'mensuelles');
 	const file = await createBackup({destination: daily});
 	prune(daily, DAILY_KEEP);
 	mkdirSync(monthly, {recursive: true});
 	const month = today.toFormat('yyyy-MM');
 	if (!readdirSync(monthly).some((f) => f.includes(`open-finance-${month}`))) {
-		cpSync(file, path.join(monthly, path.basename(file)));
+		cpSync(file, path.join(/* turbopackIgnore: true */ monthly, path.basename(file)));
 		prune(monthly, MONTHLY_KEEP);
 	}
 	return file;
+};
+
+/**
+ * Réinitialise la base de données pour repartir de zéro : vide toutes les tables, supprime les documents et rapports
+ * stockés sur disque, puis réinjecte uniquement les données de référence (`ensureReferenceData`).
+ */
+export const resetDatabase = (db: Db): void => {
+	db.transaction((tx) => {
+		for (const [, table] of [...TABLES].reverse()) {
+			tx.delete(table).run();
+		}
+	});
+	for (const directory of ['documents', 'reports']) {
+		const target = path.join(/* turbopackIgnore: true */ currentAccount().dataDir, directory);
+		if (existsSync(/* turbopackIgnore: true */ target)) {
+			rmSync(target, {recursive: true, force: true});
+		}
+	}
+	ensureReferenceData(db);
 };

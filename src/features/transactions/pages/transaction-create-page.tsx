@@ -2,7 +2,9 @@
 
 import {ArrowLeftOutlined, DeleteOutlined, PlusOutlined, TagOutlined} from '@ant-design/icons';
 import {useCurrency} from '@core/hooks/useCurrency';
-import {TRANSACTION_TYPES, type TransactionType} from '@core/interfaces/finance';
+import {useMetric} from '@core/hooks/useMetric';
+import type {GoalsDto} from '@core/interfaces/api';
+import {TRANSACTION_TYPES, TRANSACTION_TYPES_WITHOUT_CATEGORY, type TransactionType} from '@core/interfaces/finance';
 import CategoryCreateModal from '@features/settings/components/category-create-modal';
 import {useCreate, useDelete, useList, useTranslate} from '@refinedev/core';
 import {useQueryClient} from '@tanstack/react-query';
@@ -29,6 +31,7 @@ interface TransactionFormValues {
 	label: string;
 	type: TransactionType;
 	categoryId?: number | null;
+	goalId?: number | null;
 	amountEuros: number;
 }
 
@@ -38,6 +41,7 @@ interface CreatedSessionItem {
 	readonly accountName: string;
 	readonly label: string;
 	readonly categoryName: string | null;
+	readonly goalName: string | null;
 	readonly type: TransactionType;
 	readonly amountCents: number;
 }
@@ -54,17 +58,22 @@ const TransactionCreatePage: FunctionComponent = () => {
 	const {money, date} = useCurrency();
 	const queryClient = useQueryClient();
 	const [form] = Form.useForm<TransactionFormValues>();
+	const selectedType = Form.useWatch('type', form) ?? 'depense';
+	const isExpenseType = selectedType === 'depense' || selectedType === 'frais';
+	const hideCategory = TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(selectedType);
 	const labelInputRef = useRef<InputRef>(null);
 	const [creatingCategory, setCreatingCategory] = useState(false);
 	const [sessionItems, setSessionItems] = useState<Array<CreatedSessionItem>>([]);
 
 	const accountsQuery = useList<SimpleAccount>({resource: 'accounts', pagination: {mode: 'off'}});
 	const categoriesQuery = useList<SimpleCategory>({resource: 'categories', pagination: {mode: 'off'}});
+	const goalsQuery = useMetric<GoalsDto>('metrics/goals');
 	const {mutate: createTx, mutation: createMutation} = useCreate();
 	const {mutate: deleteTx} = useDelete();
 
 	const accountOptions = accountsQuery.result.data ?? [];
 	const categoryOptions = categoriesQuery.result.data ?? [];
+	const goalOptions = (goalsQuery.data?.goals ?? []).filter((g) => g.status !== 'passe');
 	const firstAccountId = accountOptions[0]?.id;
 
 	useEffect(() => {
@@ -86,7 +95,8 @@ const TransactionCreatePage: FunctionComponent = () => {
 					date: isoDate,
 					label: values.label.trim(),
 					type: values.type,
-					categoryId: values.categoryId ?? null,
+					categoryId: hideCategory ? null : (values.categoryId ?? null),
+					goalId: values.goalId ?? null,
 					amountCents,
 				},
 				successNotification: () => ({type: 'success', message: translate('transactions.created')}),
@@ -96,12 +106,13 @@ const TransactionCreatePage: FunctionComponent = () => {
 					const createdId = Number(response.data.id);
 					const accountName = accountOptions.find((acc) => acc.id === values.accountId)?.name ?? '';
 					const categoryName = values.categoryId ? (categoryOptions.find((cat) => cat.id === values.categoryId)?.name ?? null) : null;
+					const goalName = values.goalId ? (goalOptions.find((g) => g.id === values.goalId)?.name ?? null) : null;
 					setSessionItems((prev) => [
-						{id: createdId, date: isoDate, accountName, label: values.label.trim(), categoryName, type: values.type, amountCents},
+						{id: createdId, date: isoDate, accountName, label: values.label.trim(), categoryName, goalName, type: values.type, amountCents},
 						...prev,
 					]);
-					// Conserve compte, date et type pour enchaîner rapidement ; vide libellé, catégorie et montant
-					form.setFieldsValue({label: '', categoryId: undefined, amountEuros: undefined});
+					// Conserve compte, date et type pour enchaîner rapidement ; vide libellé, catégorie, objectif et montant
+					form.setFieldsValue({label: '', categoryId: undefined, goalId: undefined, amountEuros: undefined});
 					void queryClient.invalidateQueries();
 					labelInputRef.current?.focus();
 				},
@@ -179,21 +190,48 @@ const TransactionCreatePage: FunctionComponent = () => {
 							<Row gutter={12}>
 								<Col xs={24} sm={12}>
 									<Form.Item name="type" label={translate('transactions.type')} rules={[{required: true}]}>
-										<Select options={TRANSACTION_TYPES.map((value) => ({value, label: translate(`transactions.types.${value}`)}))} />
-									</Form.Item>
-								</Col>
-								<Col xs={24} sm={12}>
-									<Form.Item name="categoryId" label={translate('transactions.category')}>
 										<Select
-											allowClear
-											showSearch
-											optionFilterProp="label"
-											placeholder={translate('transactions.uncategorized')}
-											options={categoryOptions.map((cat) => ({value: cat.id, label: cat.name}))}
+											options={TRANSACTION_TYPES.map((value) => ({value, label: translate(`transactions.types.${value}`)}))}
+											onChange={(next) => {
+												if (next !== 'depense' && next !== 'frais') {
+													form.setFieldValue('goalId', undefined);
+												}
+												if (TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(next)) {
+													form.setFieldValue('categoryId', undefined);
+												}
+											}}
 										/>
 									</Form.Item>
 								</Col>
+								{!hideCategory && (
+									<Col xs={24} sm={12}>
+										<Form.Item name="categoryId" label={translate('transactions.category')}>
+											<Select
+												allowClear
+												showSearch
+												optionFilterProp="label"
+												placeholder={translate('transactions.uncategorized')}
+												options={categoryOptions.map((cat) => ({value: cat.id, label: cat.name}))}
+											/>
+										</Form.Item>
+									</Col>
+								)}
 							</Row>
+							{isExpenseType && (
+								<Form.Item
+									name="goalId"
+									label={translate('transactions.goal')}
+									extra={translate('transactions.goalHint')}
+								>
+									<Select
+										allowClear
+										showSearch
+										optionFilterProp="label"
+										placeholder={translate('transactions.noGoal')}
+										options={goalOptions.map((g) => ({value: g.id, label: g.name}))}
+									/>
+								</Form.Item>
+							)}
 							<Form.Item name="label" label={translate('transactions.label')} rules={[{required: true, max: 200}]}>
 								<Input ref={labelInputRef} placeholder={translate('transactions.labelPlaceholder')} />
 							</Form.Item>
@@ -249,12 +287,17 @@ const TransactionCreatePage: FunctionComponent = () => {
 										render: (value: string | null) => (value ? <Tag>{value}</Tag> : <Typography.Text type="secondary">—</Typography.Text>),
 									},
 									{
+										title: translate('transactions.goal'),
+										dataIndex: 'goalName',
+										render: (value: string | null) => (value ? <Tag color="blue">{value}</Tag> : <Typography.Text type="secondary">—</Typography.Text>),
+									},
+									{
 										title: translate('transactions.amount'),
 										dataIndex: 'amountCents',
 										align: 'right',
 										render: (cents: number) => {
 											const visual = signVisual(cents, {zeroTone: 'warning'});
-											return <TrendValue value={money(cents)} tone={visual.tone} trend={visual.trend} strong />;
+											return <TrendValue value={money(cents)} tone={visual.tone} strong />;
 										},
 									},
 									{

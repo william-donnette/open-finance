@@ -5,13 +5,14 @@ import type {DataHealthDto} from '@core/interfaces/api';
 import {useAction} from '@core/hooks/useAction';
 import {useMetric} from '@core/hooks/useMetric';
 import {SUPPORTED_LANGUAGES} from '@config';
+import AccountMenu from '@features/auth/components/account-menu';
 import {useGetLocale, useSetLocale, useTranslate} from '@refinedev/core';
 import HealthBadge from '@ui/health-badge';
 import {Button, Layout, Select, Space, Tooltip} from 'antd';
 import Link from 'next/link';
 import type {FunctionComponent} from 'react';
 
-/** En-tête : pastille de santé des données, actualisation manuelle, langue. */
+/** En-tête : pastille de santé des données, actualisation manuelle, langue, compte connecté (mode multi-comptes). */
 const AppHeader: FunctionComponent = () => {
 	const translate = useTranslate();
 	const locale = useGetLocale();
@@ -39,6 +40,7 @@ const AppHeader: FunctionComponent = () => {
 					options={SUPPORTED_LANGUAGES.map((language) => ({value: language, label: language.toUpperCase()}))}
 					aria-label={translate('actions.language')}
 				/>
+				<AccountMenu />
 			</Space>
 		</Layout.Header>
 	);

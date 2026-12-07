@@ -1,0 +1,1 @@
+ALTER TABLE `asset_classes` ADD `enabled` integer DEFAULT true NOT NULL;

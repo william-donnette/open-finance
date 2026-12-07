@@ -78,6 +78,42 @@ export const xirr = (cashFlows: ReadonlyArray<CashFlow>): number | null => {
 	return bisectXirr(flows);
 };
 
+/** Opérations qui sont la performance du compte (et non un apport ou un retrait) : rendements et frais. */
+const PERFORMANCE_TYPES: ReadonlyArray<string> = ['interet', 'dividende', 'saveback', 'frais'];
+
+/**
+ * Flux datés du TRI d'un compte entre deux soldes connus :
+ * - valeur de départ en sortie (−), valeur finale en entrée (+) ;
+ * - chaque opération du compte qui n'est ni un rendement ni un frais est un apport (argent entré : flux −) ou un
+ *   retrait (argent sorti : flux +), quel que soit son type (virement, versement, achat de titre payé depuis ce compte…) ;
+ * - chaque ordre rattaché au compte qui détient le titre mais payé depuis un autre compte (`trades`, montant du
+ *   compte payeur : achat −, vente +) est un apport ou un retrait de ce compte-titres.
+ * Un ordre payé depuis le compte lui-même s'annule (sortie de l'opération, entrée de l'ordre). Seuls les flux
+ * strictement postérieurs au solde de départ et au plus tard à la date finale comptent.
+ */
+export const accountXirrFlows = ({
+	start,
+	end,
+	operations,
+	trades,
+}: {
+	start: {date: string; valueCents: number; startOfDay?: boolean};
+	end: {date: string; valueCents: number};
+	operations: ReadonlyArray<{date: string; amountCents: number; type: string}>;
+	trades: ReadonlyArray<{date: string; cashCents: number}>;
+}): Array<CashFlow> => {
+	const inRange = (date: string): boolean =>
+		(start.startOfDay ? date >= start.date : date > start.date) && date <= end.date;
+	return [
+		{date: start.date, amountCents: -start.valueCents},
+		...operations
+			.filter((operation) => inRange(operation.date) && !PERFORMANCE_TYPES.includes(operation.type))
+			.map((operation) => ({date: operation.date, amountCents: -operation.amountCents})),
+		...trades.filter((trade) => inRange(trade.date)).map((trade) => ({date: trade.date, amountCents: trade.cashCents})),
+		{date: end.date, amountCents: end.valueCents},
+	];
+};
+
 const bisectXirr = (flows: ReadonlyArray<{years: number; amount: number}>): number | null => {
 	let low = XIRR_LOWER_BOUND;
 	let high = XIRR_UPPER_BOUND;

@@ -2,9 +2,10 @@ import type {AssetClassCode} from '@core/interfaces/finance';
 import {DateTime} from 'luxon';
 import {
 	computeAllocationScores,
-	computeAllocationScoresExcel,
 	computeClassPerformance,
 	computePortfolioReturns,
+	computeRebalancingAdvices,
+	computeWealthAdvices,
 	netGain,
 	type ClassPerformance,
 } from './class-performance';
@@ -64,20 +65,173 @@ describe('computePortfolioReturns', () => {
 });
 
 describe('allocation', () => {
-	it("reproduit la formule actuelle de l'Excel (ETFs = 4,260, cryptos = 1,568)", () => {
-		const scores = computeAllocationScoresExcel(excelClasses);
-		expect(scores.find((s) => s.code === 'etfs')?.score).toBeCloseTo(4.260099685, 3);
-		expect(scores.find((s) => s.code === 'cryptomonnaies')?.score).toBeCloseTo(1.567817083, 3);
-		expect(scores.find((s) => s.code === 'comptes_courants')?.score).toBe(0);
-	});
-
-	it('applique la formule de la spec : cible = part du rendement ajusté du risque', () => {
+	it('exclut les comptes courants (risque 0) et répartit 100 % de la cible selon le rendement ajusté du risque', () => {
 		const scores = computeAllocationScores(excelClasses);
 		const sumTargets = scores.reduce((total, s) => total + s.targetShare, 0);
 		expect(sumTargets).toBeCloseTo(1, 10);
-		// Les ETFs pèsent déjà 19,9 % pour une cible de 16,1 % : rien à renforcer
-		expect(scores.find((s) => s.code === 'etfs')?.score).toBe(0);
+		// Comptes courants (risque 0) : jamais dans la part cible ni à renforcer
+		expect(scores.find((s) => s.code === 'comptes_courants')).toMatchObject({targetShare: 0, score: 0});
+		// Les ETFs ont le meilleur rendement ajusté du risque parmi les placements : cible supérieure à leur part actuelle
+		const etfs = scores.find((s) => s.code === 'etfs');
+		expect(etfs?.targetShare).toBeGreaterThan(0.2);
+		expect(etfs?.score).toBeGreaterThan(0);
 		expect(scores.every((s) => s.score >= 0)).toBe(true);
+	});
+
+	it('conseille d’alléger une classe bénéficiaire surpondérée vers la classe prioritaire, sans jamais faire vendre à perte', () => {
+		const sample: Array<ClassPerformance> = [
+			{
+				code: 'crowdlending',
+				valueCents: 10_000,
+				averageValueCents: 10_000,
+				averageMonthlyGrossGainCents: -100,
+				averageMonthlyNetGainCents: -100,
+				totalGainsCents: -1_200,
+				grossAnnualReturn: -0.1,
+				expectedNetReturn: 0.075,
+				risk: 5,
+				share: 0.1,
+			},
+			{
+				code: 'livrets',
+				valueCents: 70_000,
+				averageValueCents: 70_000,
+				averageMonthlyGrossGainCents: 175,
+				averageMonthlyNetGainCents: 175,
+				totalGainsCents: 2_100,
+				grossAnnualReturn: 0.03,
+				expectedNetReturn: 0.03,
+				risk: 1,
+				share: 0.7,
+			},
+			{
+				code: 'actions',
+				valueCents: 20_000,
+				averageValueCents: 20_000,
+				averageMonthlyGrossGainCents: 200,
+				averageMonthlyNetGainCents: 146,
+				totalGainsCents: 2_400,
+				grossAnnualReturn: 0.12,
+				expectedNetReturn: 0.09,
+				risk: 4,
+				share: 0.2,
+			},
+		];
+		const scores = computeAllocationScores(sample);
+		const advices = computeRebalancingAdvices({
+			classes: sample,
+			scores,
+			taxByClass: new Map([
+				['crowdlending', 0.3],
+				['livrets', 0],
+				['actions', 0.27],
+			]),
+			bestAccountByClass: new Map([['actions', {name: 'Fortuneo PEA', netAnnualYield: 0.0876}]]),
+		});
+		expect(advices.map((a) => [a.kind, a.fromClass, a.toClass, a.toAccountName])).toEqual([
+			['arbitrer', 'livrets', 'actions', 'Fortuneo PEA'],
+		]);
+		expect(advices[0]?.amountCents).toBeGreaterThan(20_000);
+
+		const blockedByPrecaution = computeRebalancingAdvices({
+			classes: sample,
+			scores,
+			taxByClass: new Map([
+				['crowdlending', 0.3],
+				['livrets', 0],
+				['actions', 0.27],
+			]),
+			bestAccountByClass: new Map([['actions', {name: 'Fortuneo PEA', netAnnualYield: 0.0876}]]),
+			emergencyMonths: 1.4,
+			emergencyTargetMonths: 3,
+		});
+		expect(blockedByPrecaution).toEqual([]);
+	});
+
+	it('plafonne les actifs risqués, exclut le crowdlending et produit des conseils anti-FOMO cohérents avec le profil', () => {
+		const realistic: Array<ClassPerformance> = [
+			{code: 'comptes_courants', valueCents: 100_000, averageValueCents: 100_000, averageMonthlyGrossGainCents: 0, averageMonthlyNetGainCents: 0, totalGainsCents: 0, grossAnnualReturn: null, expectedNetReturn: 0, risk: 0, share: 0.16},
+			{code: 'livrets', valueCents: 200_000, averageValueCents: 200_000, averageMonthlyGrossGainCents: 280, averageMonthlyNetGainCents: 280, totalGainsCents: 3_360, grossAnnualReturn: 0.0168, expectedNetReturn: 0.03, risk: 1, share: 0.32},
+			{code: 'assurances_vie', valueCents: 3_000, averageValueCents: 3_000, averageMonthlyGrossGainCents: 3, averageMonthlyNetGainCents: 2, totalGainsCents: 24, grossAnnualReturn: 0.013, expectedNetReturn: 0.01, risk: 1, share: 0.005},
+			{code: 'actions', valueCents: 220_000, averageValueCents: 220_000, averageMonthlyGrossGainCents: 1_200, averageMonthlyNetGainCents: 876, totalGainsCents: 14_400, grossAnnualReturn: 0.065, expectedNetReturn: 0.09, risk: 4, share: 0.35},
+			{code: 'crowdlending', valueCents: 7_000, averageValueCents: 7_000, averageMonthlyGrossGainCents: 30, averageMonthlyNetGainCents: 21, totalGainsCents: 360, grossAnnualReturn: 0.05, expectedNetReturn: 0.075, risk: 5, share: 0.011},
+			{code: 'crowdfunding', valueCents: 40_000, averageValueCents: 40_000, averageMonthlyGrossGainCents: 130, averageMonthlyNetGainCents: 91, totalGainsCents: 1_560, grossAnnualReturn: 0.04, expectedNetReturn: 0.084, risk: 4, share: 0.065},
+			{code: 'cryptomonnaies', valueCents: 45_000, averageValueCents: 45_000, averageMonthlyGrossGainCents: 900, averageMonthlyNetGainCents: 630, totalGainsCents: 10_800, grossAnnualReturn: 0.25, expectedNetReturn: 0.14, risk: 5, share: 0.073},
+		];
+		const taxByClass = new Map([
+			['livrets', 0],
+			['assurances_vie', 0.24],
+			['actions', 0.27],
+			['crowdlending', 0.3],
+			['crowdfunding', 0.3],
+			['cryptomonnaies', 0.3],
+		] as const);
+		const scores = computeAllocationScores(realistic, {
+			riskTolerance: 'dynamique',
+			referenceRate: 0.017,
+			horizonYears: 40,
+			taxByClass,
+		});
+		expect(scores.find((s) => s.code === 'crowdlending')).toMatchObject({targetShare: 0, score: 0});
+		expect(scores.find((s) => s.code === 'assurances_vie')).toMatchObject({targetShare: 0, score: 0});
+		expect(scores.find((s) => s.code === 'cryptomonnaies')?.targetShare).toBeLessThanOrEqual(0.05);
+		expect(scores.find((s) => s.code === 'cryptomonnaies')?.score).toBe(0);
+		expect(scores.find((s) => s.code === 'actions')?.targetShare).toBeGreaterThan(0.5);
+		expect(scores.find((s) => s.code === 'actions')?.score).toBeGreaterThan(0);
+
+		const withEmpty = computeAllocationScores(
+			[
+				...realistic,
+				{code: 'etfs', valueCents: 0, averageValueCents: 0, averageMonthlyGrossGainCents: 0, averageMonthlyNetGainCents: 0, totalGainsCents: 0, grossAnnualReturn: null, expectedNetReturn: 0.05, risk: 3, share: 0},
+				{code: 'obligations', valueCents: 0, averageValueCents: 0, averageMonthlyGrossGainCents: 0, averageMonthlyNetGainCents: 0, totalGainsCents: 0, grossAnnualReturn: null, expectedNetReturn: 0.03, risk: 2, share: 0},
+			],
+			{riskTolerance: 'dynamique', referenceRate: 0.017, horizonYears: 40, taxByClass}
+		);
+		expect(withEmpty.find((s) => s.code === 'etfs')).toMatchObject({targetShare: 0, score: 0});
+		expect(withEmpty.find((s) => s.code === 'obligations')?.targetShare).toBeGreaterThan(0);
+
+		const advices = computeWealthAdvices({
+			classes: realistic,
+			scores,
+			taxByClass,
+			riskTolerance: 'dynamique',
+			referenceRate: 0.017,
+			horizonYears: 40,
+			emergencyMonths: 1.4,
+			emergencyTargetMonths: 3,
+		});
+		expect(advices.map((a) => a.kind)).toEqual(
+			expect.arrayContaining([
+				'epargne_precaution',
+				'alerte_crowdlending',
+				'risque_speculatif',
+				'rendement_sous_livret',
+				'diversification_coeur',
+				'anti_fomo',
+			])
+		);
+
+		const disabledClasses = realistic.map((c) =>
+			c.code === 'cryptomonnaies' || c.code === 'crowdlending' ? {...c, enabled: false} : c
+		);
+		const scoresDisabled = computeAllocationScores(disabledClasses, {
+			riskTolerance: 'dynamique',
+			referenceRate: 0.017,
+			horizonYears: 40,
+			taxByClass,
+		});
+		expect(scoresDisabled.find((s) => s.code === 'cryptomonnaies')).toMatchObject({targetShare: 0, score: 0});
+		const advicesDisabled = computeWealthAdvices({
+			classes: disabledClasses,
+			scores: scoresDisabled,
+			taxByClass,
+			riskTolerance: 'dynamique',
+			referenceRate: 0.017,
+			horizonYears: 40,
+			emergencyMonths: 3,
+			emergencyTargetMonths: 3,
+		});
+		expect(advicesDisabled.some((a) => a.kind === 'alerte_crowdlending')).toBe(false);
 	});
 });
 

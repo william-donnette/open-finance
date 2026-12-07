@@ -7,16 +7,10 @@ import path from 'node:path';
  * Next) ; les secrets des connecteurs viennent de `data/.env`, sauvegardé (chiffré) avec les données.
  */
 
-export const DATA_DIR = path.resolve(process.env.DATA_DIR ?? './data');
-export const DATABASE_PATH = path.resolve(process.env.DATABASE_PATH ?? path.join(DATA_DIR, 'open-finance.db'));
-export const IMPORT_DIR = path.join(DATA_DIR, 'import');
-export const SECRETS_PATH = path.join(DATA_DIR, '.env');
-export const BACKUP_DIR = path.resolve(process.env.BACKUP_DIR ?? './backups');
-
-export const OLLAMA_HOST = process.env.OLLAMA_HOST ?? 'http://127.0.0.1:11434';
-export const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? 'qwen2.5:7b';
-/** Température basse : réponses stables */
-export const OLLAMA_TEMPERATURE = Number(process.env.OLLAMA_TEMPERATURE ?? '0.2');
+export const DATA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.DATA_DIR ?? './data');
+export const DATABASE_PATH = path.resolve(/* turbopackIgnore: true */ process.env.DATABASE_PATH ?? path.join(/* turbopackIgnore: true */ DATA_DIR, 'open-finance.db'));
+export const SECRETS_PATH = path.join(/* turbopackIgnore: true */ DATA_DIR, '.env');
+export const BACKUP_DIR = path.resolve(/* turbopackIgnore: true */ process.env.BACKUP_DIR ?? './backups');
 
 export const TIMEZONE = process.env.TZ ?? 'Europe/Paris';
 export const SYNC_CRON = process.env.SYNC_CRON ?? '0 6 * * *';

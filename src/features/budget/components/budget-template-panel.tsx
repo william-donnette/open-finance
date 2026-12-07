@@ -1,14 +1,16 @@
 import {PlusOutlined} from '@ant-design/icons';
 import {useCurrency} from '@core/hooks/useCurrency';
 import {useMetric} from '@core/hooks/useMetric';
-import type {BudgetTemplateLineDto} from '@core/interfaces/api';
+import type {BudgetSuggestionDto, BudgetTemplateLineDto} from '@core/interfaces/api';
 import {CATEGORY_GROUPS, type CategoryGroup} from '@core/interfaces/finance';
+import {isAutoSavingsCategoryName} from '@core/metrics/budget';
 import {useCreate, useTranslate} from '@refinedev/core';
 import KpiCard from '@ui/kpi-card';
 import {signVisual} from '@ui/metric-tone';
 import PageState from '@ui/page-state';
 import PieDistributionChart, {type PieSliceItem} from '@ui/pie-distribution-chart';
 import {compareText} from '@ui/table-sorters';
+import BudgetSuggestedCell from '@features/budget/components/budget-suggested-cell';
 import {Alert, Button, Card, Col, Form, Input, InputNumber, Row, Select, Space, Table, Tag} from 'antd';
 import type {FunctionComponent} from 'react';
 
@@ -33,11 +35,13 @@ const BudgetTemplatePanel: FunctionComponent<BudgetTemplatePanelProps> = ({onUpd
 	const translate = useTranslate();
 	const {money, moneyShort, percent} = useCurrency();
 	const template = useMetric<Array<BudgetTemplateLineDto>>('budget-templates/view');
+	const suggestion = useMetric<BudgetSuggestionDto>('metrics/budget-suggestion');
 	const {mutate: saveTemplate} = useCreate();
 	const {mutate: createCategory, mutation: categoryMutation} = useCreate();
 	const [form] = Form.useForm<NewCategoryForm>();
 
 	const lines = template.data ?? [];
+	const suggested = new Map((suggestion.data?.lines ?? []).map((line) => [line.categoryId, line]));
 	const plannedIncomeCents = lines.filter((l) => l.group === 'revenus').reduce((sum, l) => sum + l.plannedCents, 0);
 	const plannedExpensesCents = lines.filter((l) => EXPENSE_GROUPS.includes(l.group)).reduce((sum, l) => sum + l.plannedCents, 0);
 	const plannedSavingsCents = lines.filter((l) => l.group === 'epargne').reduce((sum, l) => sum + l.plannedCents, 0);
@@ -194,18 +198,31 @@ const BudgetTemplatePanel: FunctionComponent<BudgetTemplatePanelProps> = ({onUpd
 										dataIndex: 'plannedCents',
 										align: 'right',
 										sorter: (a, b) => a.plannedCents - b.plannedCents,
-										render: (_, line) => (
-											<InputNumber
-												key={`tpl-${line.categoryId}-${line.plannedCents}`}
-												size="small"
-												min={0}
-												step={10}
-												defaultValue={line.plannedCents / 100}
-												suffix="€"
-												onBlur={(event) => saveLine(line, Number(event.target.value.replace(/\s/g, '').replace(',', '.')) || 0)}
-												aria-label={translate('budget.templateMonthlyAmount')}
-											/>
-										),
+										render: (_, line) =>
+											line.group === 'epargne' && isAutoSavingsCategoryName(line.categoryName) ? (
+												<Space size={6}>
+													<Tag color="cyan">{translate('budget.lineAuto')}</Tag>
+													<span>{money(line.plannedCents)}</span>
+												</Space>
+											) : (
+												<InputNumber
+													key={`tpl-${line.categoryId}-${line.plannedCents}`}
+													size="small"
+													min={0}
+													step={10}
+													defaultValue={line.plannedCents / 100}
+													suffix="€"
+													onBlur={(event) => saveLine(line, Number(event.target.value.replace(/\s/g, '').replace(',', '.')) || 0)}
+													aria-label={translate('budget.templateMonthlyAmount')}
+												/>
+											),
+									},
+									{
+										title: translate('budget.suggestion.suggested'),
+										key: 'suggested',
+										align: 'right',
+										sorter: (a, b) => (suggested.get(a.categoryId)?.suggestedCents ?? 0) - (suggested.get(b.categoryId)?.suggestedCents ?? 0),
+										render: (_, line) => <BudgetSuggestedCell item={suggested.get(line.categoryId)} />,
 									},
 								]}
 							/>

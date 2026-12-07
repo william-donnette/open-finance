@@ -1,52 +1,74 @@
 import 'server-only';
+import type {TransactionType} from '@core/interfaces/finance';
+import {valueHolding} from '@core/metrics/market';
+import {pairInternalTransfers} from '@core/metrics/transfers';
 import type {Db} from '@server/db/client';
-import {accounts, controlValues, dataAlerts, syncRuns, transactions} from '@server/db/schema';
-import type {ImportConflict} from '@server/importers/writer';
+import {accounts, categories, dataAlerts, documents, instruments, transactions} from '@server/db/schema';
+import {latestHoldings, latestRates} from '@server/market/refresh';
 import {loadFinanceData} from '@server/services/finance-data';
-import {and, desc, eq, inArray, notInArray} from 'drizzle-orm';
+import {eq, inArray} from 'drizzle-orm';
 import {DateTime} from 'luxon';
 import {
 	checkBalanceConsistency,
-	checkBudgetCrossCheck,
 	checkCurrencies,
-	checkExcelTotals,
-	checkMissingMonths,
+	checkDocumentIssues,
+	checkMissingDocumentMonths,
 	checkOutliers,
+	checkStaleBalances,
 	checkStaleManualValuations,
+	checkSuspectQuotes,
+	checkUntrackedExternalSources,
+	type DocumentCheckRow,
 	type Finding,
+	type HoldingQuoteCheckRow,
 } from './data-checks';
 
-/** Contrôles dont les alertes ne se résolvent pas seules (constat ponctuel d'un import). */
-const MANUAL_CHECKS = ['source_conflict'];
-
 /**
- * Virements internes : sortie d'un compte = entrée sur un autre de mes comptes, même montant, à ± 3 jours.
- * Marqués `virement_interne` pour ne fausser ni le budget ni l'épargne.
+ * Virements internes : sortie d'un compte = entrée sur un autre compte du titulaire, même montant, à ± 4 jours.
+ * Marqués `virement_interne` (sans catégorie) pour ne fausser ni le budget, ni l'épargne, ni les rapports ;
+ * une correction manuelle (`categoryOrigin = 'utilisateur'`) n'est jamais modifiée.
  */
 export const markInternalTransfers = (db: Db): number => {
-	const candidates = db
-		.select()
+	const fallback = db.select({id: categories.id}).from(categories).where(eq(categories.name, 'Autres revenus')).get()?.id ?? -1;
+	const savingsCategoryIds = new Set(
+		db.select({id: categories.id}).from(categories).where(eq(categories.group, 'epargne')).all().map((c) => c.id)
+	);
+	const rows = db
+		.select({
+			id: transactions.id,
+			accountId: transactions.accountId,
+			date: transactions.date,
+			amountCents: transactions.amountCents,
+			type: transactions.type,
+			categoryId: transactions.categoryId,
+			categoryOrigin: transactions.categoryOrigin,
+		})
 		.from(transactions)
-		.where(notInArray(transactions.type, ['virement_interne', 'achat_titre', 'vente_titre']))
+		.where(eq(transactions.quarantined, false))
 		.all();
-	const marked = new Set<number>();
-	for (const out of candidates.filter((t) => t.amountCents < 0)) {
-		const match = candidates.find(
-			(t) =>
-				!marked.has(t.id) &&
-				t.accountId !== out.accountId &&
-				t.amountCents === -out.amountCents &&
-				Math.abs(DateTime.fromISO(t.date).diff(DateTime.fromISO(out.date), 'days').days) <= 3
-		);
-		if (match && !marked.has(out.id)) {
-			marked.add(out.id);
-			marked.add(match.id);
+	const candidates = rows.filter((row) => {
+		if (['virement_interne', 'versement', 'retrait'].includes(row.type)) {
+			return true;
 		}
+		if (row.categoryId !== null && savingsCategoryIds.has(row.categoryId)) {
+			return true;
+		}
+		return row.categoryOrigin === 'auto' && (row.categoryId === null || row.categoryId === fallback);
+	});
+	const byId = new Map(candidates.map((row) => [row.id, row]));
+	const ids = pairInternalTransfers(candidates.map((row) => ({...row, type: row.type as TransactionType})))
+		.flat()
+		.filter((id) => {
+			const row = byId.get(id);
+			return row && row.categoryOrigin === 'auto' && (row.type !== 'virement_interne' || row.categoryId !== null);
+		});
+	for (let start = 0; start < ids.length; start += 500) {
+		db.update(transactions)
+			.set({type: 'virement_interne', categoryId: null})
+			.where(inArray(transactions.id, ids.slice(start, start + 500)))
+			.run();
 	}
-	if (marked.size > 0) {
-		db.update(transactions).set({type: 'virement_interne'}).where(inArray(transactions.id, [...marked])).run();
-	}
-	return marked.size;
+	return ids.length;
 };
 
 const normalizeLabel = (label: string): string => label.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -60,7 +82,10 @@ export const quarantineDuplicates = (db: Db): Array<Finding> => {
 		const key = `${row.accountId}|${row.date}|${row.amountCents}|${normalizeLabel(row.label)}`;
 		const original = seen.get(key);
 		if (original && original.source !== row.source) {
-			db.update(transactions).set({quarantined: true}).where(eq(transactions.id, row.id)).run();
+			db.update(transactions)
+				.set({quarantined: true})
+				.where(eq(transactions.id, row.id))
+				.run();
 			findings.push({
 				key: `duplicate:${row.id}`,
 				check: 'duplicate',
@@ -73,20 +98,6 @@ export const quarantineDuplicates = (db: Db): Array<Finding> => {
 		}
 	}
 	return findings;
-};
-
-/** Enregistre les conflits de sources d'un import comme alertes. */
-export const recordConflicts = (db: Db, conflicts: ReadonlyArray<ImportConflict>): void => {
-	for (const conflict of conflicts) {
-		const name = db.select({name: accounts.name}).from(accounts).where(eq(accounts.id, conflict.accountId)).get()?.name ?? '';
-		upsertFinding(db, {
-			key: `source_conflict:${conflict.accountId}:${conflict.date}:${conflict.ignoredSource}`,
-			check: 'source_conflict',
-			severity: 'info',
-			accountId: conflict.accountId,
-			message: `${name} au ${conflict.date} : ${conflict.keptCents / 100} € (${conflict.keptSource}) conservé, ${conflict.ignoredCents / 100} € (${conflict.ignoredSource}) écarté car moins fiable.`,
-		});
-	}
 };
 
 const upsertFinding = (db: Db, finding: Finding): void => {
@@ -116,47 +127,94 @@ const upsertFinding = (db: Db, finding: Finding): void => {
 		.run();
 };
 
-/** Dernière synchronisation réussie (tous connecteurs confondus, ou pour un connecteur précis). */
-export const lastSuccessfulSync = (db: Db, connector?: string): string | null =>
-	db
-		.select({finishedAt: syncRuns.finishedAt})
-		.from(syncRuns)
-		.where(connector ? and(eq(syncRuns.connector, connector), eq(syncRuns.status, 'succes')) : eq(syncRuns.status, 'succes'))
-		.orderBy(desc(syncRuns.finishedAt))
-		.get()?.finishedAt ?? null;
-
 /**
- * Lance tous les contrôles (après chaque import ou synchro) : met à jour les alertes ouvertes
- * et résout celles qui ne sont plus constatées.
+ * Lance tous les contrôles documentaires et de cohérence : met à jour les alertes ouvertes
+ * et résout automatiquement celles qui ne sont plus constatées.
  */
-export const runChecks = (db: Db, today: DateTime = DateTime.now()): {open: number; resolved: number} => {
+export const runChecks = (
+	db: Db,
+	today: DateTime = DateTime.now()
+): {open: number; resolved: number} => {
 	markInternalTransfers(db);
 	const duplicateFindings = quarantineDuplicates(db);
 	const data = loadFinanceData(db);
-	const controls = db.select().from(controlValues).all();
+	const docs: Array<DocumentCheckRow> = db
+		.select({
+			id: documents.id,
+			fileName: documents.fileName,
+			status: documents.status,
+			controlStatus: documents.controlStatus,
+			accountId: documents.accountId,
+			periodStart: documents.periodStart,
+			periodEnd: documents.periodEnd,
+			error: documents.error,
+		})
+		.from(documents)
+		.all();
+	const instrumentRows = new Map(db.select().from(instruments).all().map((row) => [row.id, row]));
+	const accountNames = new Map(db.select({id: accounts.id, name: accounts.name}).from(accounts).all().map((row) => [row.id, row.name]));
+	const rates = latestRates(db);
+	const quoteRows: Array<HoldingQuoteCheckRow> = latestHoldings(db).flatMap((holding) => {
+		const instrument = instrumentRows.get(holding.instrumentId);
+		if (!instrument || instrument.lastPrice === null || instrument.currency === null) {
+			return [];
+		}
+		const valuation = valueHolding(
+			{
+				quantity: holding.quantity,
+				documentValueCents: holding.valueCents,
+				unitCost: holding.unitCost,
+				price: instrument.lastPrice,
+				priceCurrency: instrument.currency,
+			},
+			rates
+		);
+		return [
+			{
+				instrumentId: instrument.id,
+				instrumentName: instrument.name,
+				quoteSymbol: instrument.quoteSymbol,
+				accountId: holding.accountId,
+				accountName: accountNames.get(holding.accountId) ?? '',
+				quantity: holding.quantity,
+				documentDate: holding.date,
+				documentValueCents: holding.valueCents,
+				marketValueCents: valuation.marketValueCents,
+			},
+		];
+	});
 	const findings: Array<Finding> = [
 		...duplicateFindings,
-		...checkExcelTotals(data, controls),
-		...checkMissingMonths(data),
+		...checkDocumentIssues(docs),
+		...checkMissingDocumentMonths(data, docs, today),
 		...checkStaleManualValuations(data, today),
+		...checkStaleBalances(data, today),
 		...checkOutliers(data, today),
 		...checkBalanceConsistency(data),
-		...checkBudgetCrossCheck(data, controls),
 		...checkCurrencies(data),
+		...checkSuspectQuotes(quoteRows),
+		...checkUntrackedExternalSources(data),
 	];
 	for (const finding of findings) {
 		upsertFinding(db, finding);
 	}
-	const keys = findings.map((f) => f.key);
+	const keys = new Set(findings.map((f) => f.key));
 	const stale = db
 		.select()
 		.from(dataAlerts)
-		.where(and(eq(dataAlerts.status, 'ouverte'), notInArray(dataAlerts.check, MANUAL_CHECKS)))
+		.where(eq(dataAlerts.status, 'ouverte'))
 		.all()
-		.filter((alert) => !keys.includes(alert.key));
+		.filter((alert) => !keys.has(alert.key));
 	for (const alert of stale) {
-		db.update(dataAlerts).set({status: 'resolue', updatedAt: new Date().toISOString()}).where(eq(dataAlerts.id, alert.id)).run();
+		db.update(dataAlerts)
+			.set({status: 'resolue', updatedAt: new Date().toISOString()})
+			.where(eq(dataAlerts.id, alert.id))
+			.run();
 	}
-	const open = db.select({id: dataAlerts.id}).from(dataAlerts).where(eq(dataAlerts.status, 'ouverte')).all().length;
+	const open = db
+		.select({id: dataAlerts.id})
+		.from(dataAlerts)
+		.where(eq(dataAlerts.status, 'ouverte'))
+		.all().length;
 	return {open, resolved: stale.length};
 };

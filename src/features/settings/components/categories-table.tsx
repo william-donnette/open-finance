@@ -1,10 +1,11 @@
-import {DeleteOutlined, PlusOutlined} from '@ant-design/icons';
+import {DeleteOutlined, MergeCellsOutlined, PlusOutlined} from '@ant-design/icons';
+import {useAction} from '@core/hooks/useAction';
 import {CATEGORY_GROUPS, type CategoryGroup} from '@core/interfaces/finance';
 import {useTable} from '@refinedev/antd';
 import {useCreate, useDelete, useTranslate, useUpdate} from '@refinedev/core';
 import {compareText} from '@ui/table-sorters';
-import {Button, Form, Input, Popconfirm, Select, Space, Table} from 'antd';
-import type {FunctionComponent} from 'react';
+import {Button, Form, Input, Popconfirm, Popover, Select, Space, Table, Typography} from 'antd';
+import {useState, type FunctionComponent} from 'react';
 
 interface CategoryRow {
 	id: number;
@@ -17,28 +18,44 @@ interface NewCategoryForm {
 	group: CategoryGroup;
 }
 
-/** Gestion des catégories dans les Paramètres : ajout, modification du groupe et suppression si inutilisée. */
+/**
+ * Gestion des catégories dans les Paramètres : ajout, modification du groupe, fusion dans une autre catégorie (opérations,
+ * règles et budgets reportés, puis suppression) et suppression si inutilisée.
+ */
 const CategoriesTable: FunctionComponent = () => {
 	const translate = useTranslate();
 	const [form] = Form.useForm<NewCategoryForm>();
 	const {tableProps, tableQuery} = useTable<CategoryRow>({
 		resource: 'categories',
 		pagination: {mode: 'off'},
-		sorters: {initial: [{field: 'group', order: 'asc'}, {field: 'name', order: 'asc'}]},
+		sorters: {
+			initial: [
+				{field: 'group', order: 'asc'},
+				{field: 'name', order: 'asc'},
+			],
+		},
 		syncWithLocation: false,
 	});
 	const {mutate: create, mutation: createMutation} = useCreate();
 	const {mutate: update} = useUpdate();
 	const {mutate: remove} = useDelete();
+	const merge = useAction('actions/merge-category', 'categories.merged');
+	const [mergeTarget, setMergeTarget] = useState<number | null>(null);
 
-	const groupOptions = CATEGORY_GROUPS.map((group) => ({value: group, label: translate(`categoryGroups.${group}`)}));
+	const groupOptions = CATEGORY_GROUPS.map((group) => ({
+		value: group,
+		label: translate(`categoryGroups.${group}`),
+	}));
 
 	const add = (values: NewCategoryForm): void => {
 		create(
 			{
 				resource: 'categories',
 				values: {name: values.name.trim(), group: values.group},
-				successNotification: () => ({type: 'success', message: translate('categories.created')}),
+				successNotification: () => ({
+					type: 'success',
+					message: translate('categories.created'),
+				}),
 			},
 			{
 				onSuccess: () => {
@@ -51,27 +68,55 @@ const CategoriesTable: FunctionComponent = () => {
 
 	const save = (row: CategoryRow, values: Partial<CategoryRow>): void =>
 		update(
-			{resource: 'categories', id: row.id, values, successNotification: () => ({type: 'success', message: translate('settings.saved')})},
+			{
+				resource: 'categories',
+				id: row.id,
+				values,
+				successNotification: () => ({
+					type: 'success',
+					message: translate('settings.saved'),
+				}),
+			},
 			{onSuccess: () => void tableQuery.refetch()}
 		);
 
 	return (
 		<Space orientation="vertical" size="middle" className="w-full">
-			<Form<NewCategoryForm> form={form} layout="inline" onFinish={add} initialValues={{group: 'besoins'}} className="gap-y-2">
+			<Form<NewCategoryForm>
+				form={form}
+				layout="inline"
+				onFinish={add}
+				initialValues={{group: 'besoins'}}
+				className="gap-y-2"
+			>
 				<Form.Item name="name" rules={[{required: true, max: 100}]}>
 					<Input placeholder={translate('budget.categoryPlaceholder')} />
 				</Form.Item>
 				<Form.Item name="group" rules={[{required: true}]}>
-					<Select style={{width: 180}} options={groupOptions} aria-label={translate('categories.group')} />
+					<Select
+						style={{width: 180}}
+						options={groupOptions}
+						aria-label={translate('categories.group')}
+					/>
 				</Form.Item>
 				<Form.Item>
-					<Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={createMutation.isPending}>
+					<Button
+						type="primary"
+						htmlType="submit"
+						icon={<PlusOutlined />}
+						loading={createMutation.isPending}
+					>
 						{translate('categories.createButton')}
 					</Button>
 				</Form.Item>
 			</Form>
 
-			<Table<CategoryRow> {...tableProps} rowKey="id" size="small" scroll={{x: 'max-content'}}>
+			<Table<CategoryRow>
+				{...tableProps}
+				rowKey="id"
+				size="small"
+				scroll={{x: 'max-content'}}
+			>
 				<Table.Column<CategoryRow>
 					dataIndex="name"
 					title={translate('categories.name')}
@@ -94,7 +139,12 @@ const CategoriesTable: FunctionComponent = () => {
 				<Table.Column<CategoryRow>
 					dataIndex="group"
 					title={translate('categories.group')}
-					sorter={(a, b) => compareText(translate(`categoryGroups.${a.group}`), translate(`categoryGroups.${b.group}`))}
+					sorter={(a, b) =>
+						compareText(
+							translate(`categoryGroups.${a.group}`),
+							translate(`categoryGroups.${b.group}`)
+						)
+					}
 					render={(value: CategoryGroup, row) => (
 						<Select
 							size="small"
@@ -110,14 +160,74 @@ const CategoriesTable: FunctionComponent = () => {
 					key="actions"
 					align="right"
 					render={(_, row) => (
-						<Popconfirm
-							title={translate('categories.deleteConfirm')}
-							okText={translate('buttons.delete')}
-							cancelText={translate('buttons.cancel')}
-							onConfirm={() => remove({resource: 'categories', id: row.id}, {onSuccess: () => void tableQuery.refetch()})}
-						>
-							<Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={translate('buttons.delete')} />
-						</Popconfirm>
+						<Space size={4}>
+							<Popover
+								trigger="click"
+								title={translate('categories.mergeTitle', {name: row.name})}
+								onOpenChange={() => setMergeTarget(null)}
+								content={
+									<Space orientation="vertical" size="small" className="w-72">
+										<Typography.Text type="secondary" className="text-xs">
+											{translate('categories.mergeHint')}
+										</Typography.Text>
+										<Select<number>
+											showSearch
+											optionFilterProp="label"
+											className="w-full"
+											value={mergeTarget ?? undefined}
+											onChange={setMergeTarget}
+											placeholder={translate('categories.mergeTarget')}
+											options={(tableProps.dataSource ?? [])
+												.filter((category) => category.id !== row.id)
+												.map((category) => ({
+													value: category.id,
+													label: `${category.name} · ${translate(`categoryGroups.${category.group}`)}`,
+												}))}
+										/>
+										<Button
+											type="primary"
+											danger
+											block
+											disabled={mergeTarget === null}
+											loading={merge.isRunning}
+											onClick={() =>
+												void merge
+													.run({fromId: row.id, toId: mergeTarget})
+													.then(() => void tableQuery.refetch())
+											}
+										>
+											{translate('categories.mergeButton')}
+										</Button>
+									</Space>
+								}
+							>
+								<Button
+									size="small"
+									type="text"
+									icon={<MergeCellsOutlined />}
+									aria-label={translate('categories.mergeButton')}
+								/>
+							</Popover>
+							<Popconfirm
+								title={translate('categories.deleteConfirm')}
+								okText={translate('buttons.delete')}
+								cancelText={translate('buttons.cancel')}
+								onConfirm={() =>
+									remove(
+										{resource: 'categories', id: row.id},
+										{onSuccess: () => void tableQuery.refetch()}
+									)
+								}
+							>
+								<Button
+									size="small"
+									type="text"
+									danger
+									icon={<DeleteOutlined />}
+									aria-label={translate('buttons.delete')}
+								/>
+							</Popconfirm>
+						</Space>
 					)}
 				/>
 			</Table>

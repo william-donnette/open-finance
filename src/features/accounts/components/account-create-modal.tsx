@@ -1,6 +1,13 @@
-import {ASSET_CLASS_CODES, ENVELOPES, type AssetClassCode, type Envelope} from '@core/interfaces/finance';
+import {
+	ASSET_CLASS_CODES,
+	DEFAULT_ENVELOPE,
+	ENVELOPES,
+	isEstimatedAssetClass,
+	type AssetClassCode,
+	type Envelope,
+} from '@core/interfaces/finance';
 import {useCreate, useTranslate} from '@refinedev/core';
-import {Form, Input, InputNumber, Modal, Select, Switch} from 'antd';
+import {Alert, Form, Input, InputNumber, Modal, Select, Switch} from 'antd';
 import type {FunctionComponent} from 'react';
 
 interface AccountCreateModalProps {
@@ -19,10 +26,16 @@ interface AccountCreateForm {
 }
 
 /** Modale de création d'un compte local (indispensable sur une base vierge ou pour un compte manuel). */
-const AccountCreateModal: FunctionComponent<AccountCreateModalProps> = ({open, onClose, onCreated}) => {
+const AccountCreateModal: FunctionComponent<AccountCreateModalProps> = ({
+	open,
+	onClose,
+	onCreated,
+}) => {
 	const translate = useTranslate();
 	const [form] = Form.useForm<AccountCreateForm>();
 	const {mutate, mutation} = useCreate();
+	const assetClass = Form.useWatch('assetClass', form);
+	const estimated = assetClass !== undefined && isEstimatedAssetClass(assetClass);
 
 	const submit = (values: AccountCreateForm): void => {
 		mutate(
@@ -34,9 +47,13 @@ const AccountCreateModal: FunctionComponent<AccountCreateModalProps> = ({open, o
 					assetClass: values.assetClass,
 					envelope: values.envelope,
 					annualRate: values.annualRatePct ? values.annualRatePct / 100 : null,
-					manual: values.manual,
+					// Un bien physique n'a pas de relevé : sa valeur est toujours saisie à la main
+					manual: isEstimatedAssetClass(values.assetClass) ? true : values.manual,
 				},
-				successNotification: () => ({type: 'success', message: translate('accounts.created')}),
+				successNotification: () => ({
+					type: 'success',
+					message: translate('accounts.created'),
+				}),
 			},
 			{
 				onSuccess: () => {
@@ -63,24 +80,71 @@ const AccountCreateModal: FunctionComponent<AccountCreateModalProps> = ({open, o
 				form={form}
 				layout="vertical"
 				initialValues={{assetClass: 'comptes_courants', envelope: 'courant', manual: true}}
+				onValuesChange={(changed: Partial<AccountCreateForm>) => {
+					if (changed.assetClass) {
+						form.setFieldValue('envelope', DEFAULT_ENVELOPE[changed.assetClass]);
+						if (isEstimatedAssetClass(changed.assetClass)) {
+							form.setFieldValue('manual', true);
+						}
+					}
+				}}
 			>
-				<Form.Item name="name" label={translate('accounts.name')} rules={[{required: true, max: 120}]}>
+				<Form.Item
+					name="name"
+					label={translate('accounts.name')}
+					rules={[{required: true, max: 120}]}
+				>
 					<Input placeholder={translate('accounts.namePlaceholder')} />
 				</Form.Item>
-				<Form.Item name="institutionName" label={translate('accounts.institution')} rules={[{required: true, max: 120}]}>
+				<Form.Item
+					name="institutionName"
+					label={translate('accounts.institution')}
+					rules={[{required: true, max: 120}]}
+				>
 					<Input placeholder={translate('accounts.institutionPlaceholder')} />
 				</Form.Item>
-				<Form.Item name="assetClass" label={translate('accounts.assetClass')} rules={[{required: true}]}>
-					<Select options={ASSET_CLASS_CODES.map((code) => ({value: code, label: translate(`assetClasses.${code}`)}))} />
+				<Form.Item
+					name="assetClass"
+					label={translate('accounts.assetClass')}
+					rules={[{required: true}]}
+				>
+					<Select
+						options={ASSET_CLASS_CODES.map((code) => ({
+							value: code,
+							label: translate(`assetClasses.${code}`),
+						}))}
+					/>
 				</Form.Item>
-				<Form.Item name="envelope" label={translate('accounts.envelope')} rules={[{required: true}]}>
-					<Select options={ENVELOPES.map((value) => ({value, label: translate(`envelopes.${value}`)}))} />
+				{estimated && (
+					<Alert
+						type="warning"
+						showIcon
+						className="mb-4"
+						title={translate('accounts.estimatedTitle')}
+						description={translate('accounts.estimatedHint')}
+					/>
+				)}
+				<Form.Item
+					name="envelope"
+					label={translate('accounts.envelope')}
+					rules={[{required: true}]}
+				>
+					<Select
+						options={ENVELOPES.map((value) => ({
+							value,
+							label: translate(`envelopes.${value}`),
+						}))}
+					/>
 				</Form.Item>
 				<Form.Item name="annualRatePct" label={translate('accounts.annualRate')}>
 					<InputNumber min={0} max={50} step={0.1} suffix="%" className="w-full" />
 				</Form.Item>
-				<Form.Item name="manual" label={translate('accounts.manualValuation')} valuePropName="checked">
-					<Switch />
+				<Form.Item
+					name="manual"
+					label={translate('accounts.manualValuation')}
+					valuePropName="checked"
+				>
+					<Switch disabled={estimated} />
 				</Form.Item>
 			</Form>
 		</Modal>

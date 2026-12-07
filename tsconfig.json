@@ -31,6 +31,7 @@
 		"app/**/*.ts",
 		"app/**/*.tsx",
 		"scripts/**/*.ts",
+		"electron/**/*.ts",
 		"instrumentation.ts",
 		"drizzle.config.ts",
 		"vitest.config.mts",

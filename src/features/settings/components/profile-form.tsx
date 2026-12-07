@@ -54,6 +54,13 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({profile}) => {
 	return (
 		<Form form={form} layout="vertical" onFinish={save}>
 			<Row gutter={16}>
+				<Col xs={24} md={12}>
+					<Form.Item name="holderName" label={translate('settings.holderName')} extra={translate('settings.holderNameHint')}>
+						<Input maxLength={120} autoComplete="name" />
+					</Form.Item>
+				</Col>
+			</Row>
+			<Row gutter={16}>
 				<Col xs={12} md={6}>
 					<Form.Item name="birthYear" label={translate('settings.birthYear')}>
 						<InputNumber min={1900} max={2100} className="w-full" />

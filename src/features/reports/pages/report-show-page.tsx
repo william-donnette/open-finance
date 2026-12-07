@@ -1,26 +1,42 @@
 'use client';
 
 import {useCurrency} from '@core/hooks/useCurrency';
+import {useMetric} from '@core/hooks/useMetric';
+import type {MonthlyReportDto} from '@core/interfaces/api';
 import {Show} from '@refinedev/antd';
-import {useShow, useTranslate} from '@refinedev/core';
+import {useTranslate} from '@refinedev/core';
+import PageState from '@ui/page-state';
+import {useParams} from 'next/navigation';
 import type {FunctionComponent} from 'react';
 
-interface ReportRecord {
-	id: number;
-	month: string;
-	html: string;
-}
-
-/** Rapport mensuel affiché tel qu'il a été généré (HTML autonome, isolé dans un cadre sans script). */
+/** Rapport d'un mois : entièrement calculé et à jour à chaque affichage (HTML autonome, isolé sans script). */
 const ReportShowPage: FunctionComponent = () => {
 	const translate = useTranslate();
 	const {month} = useCurrency();
-	const {query} = useShow<ReportRecord>({resource: 'reports'});
-	const record = query.data?.data;
+	const key = String(useParams<{id: string}>().id ?? '');
+	const report = useMetric<MonthlyReportDto>(`monthly-reports/${key}`);
 
 	return (
-		<Show isLoading={query.isLoading} title={translate('reports.showTitle', {month: month(record?.month)})} canEdit={false} canDelete={false}>
-			{record && <iframe title={record.month} srcDoc={record.html} sandbox="" className="w-full rounded border-0" style={{height: 'calc(100vh - 220px)'}} />}
+		<Show
+			title={translate('reports.showTitle', {month: month(key)})}
+			canEdit={false}
+			canDelete={false}
+		>
+			<PageState
+				isLoading={report.isLoading}
+				isError={report.isError}
+				errorTitle={translate('errors.loading')}
+			>
+				{report.data && (
+					<iframe
+						title={key}
+						srcDoc={report.data.html}
+						sandbox=""
+						className="w-full rounded border-0"
+						style={{height: 'calc(100vh - 220px)'}}
+					/>
+				)}
+			</PageState>
 		</Show>
 	);
 };

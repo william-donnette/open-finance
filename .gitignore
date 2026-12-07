@@ -1,5 +1,8 @@
 node_modules/
 .next/
+# Version de bureau : assemblage et installateurs (npm run electron:dist)
+build/
+dist/
 coverage/
 next-env.d.ts
 *.tsbuildinfo

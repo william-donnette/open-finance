@@ -6,7 +6,11 @@ import {useCurrency} from '@core/hooks/useCurrency';
 import {useMetric} from '@core/hooks/useMetric';
 import type {BudgetDto, BudgetForecastMonthDto, BudgetHistoryPointDto, BudgetPlanMode} from '@core/interfaces/api';
 import {SPENDING_GROUPS, type SpendingGroup} from '@core/interfaces/finance';
+import BudgetHistoryPanel from '@features/budget/components/budget-history-panel';
 import BudgetLinesTable from '@features/budget/components/budget-lines-table';
+import BudgetOutlookPanel from '@features/budget/components/budget-outlook-panel';
+import BudgetTrendsCard from '@features/budget/components/budget-trends-card';
+import CategorizationPanel from '@features/budget/components/categorization-panel';
 import BudgetTemplatePanel from '@features/budget/components/budget-template-panel';
 import CategoryCreateModal from '@features/settings/components/category-create-modal';
 import {useTranslate} from '@refinedev/core';
@@ -15,7 +19,6 @@ import {signVisual, thresholdVisual, toneColor, type MetricTone} from '@ui/metri
 import PageState from '@ui/page-state';
 import PieDistributionChart, {type PieSliceItem} from '@ui/pie-distribution-chart';
 import {compareText} from '@ui/table-sorters';
-import TimeSeriesChart from '@ui/time-series-chart';
 import TrendValue from '@ui/trend-value';
 import {Alert, Button, Card, Col, DatePicker, Popconfirm, Progress, Row, Space, Table, Tabs, Tag, Typography} from 'antd';
 import dayjs from 'dayjs';
@@ -63,6 +66,7 @@ const BudgetPage: FunctionComponent = () => {
 	const refreshBudgetViews = (): void => {
 		budget.refetch();
 		forecast.refetch();
+		history.refetch();
 	};
 
 	const monthTab = data && (() => {
@@ -89,7 +93,9 @@ const BudgetPage: FunctionComponent = () => {
 					? 'up'
 					: 'none';
 
-		const expenseLines = data.lines.filter((line) => line.group !== 'revenus');
+		const expenseLines = data.lines.filter(
+			(line) => line.group === 'besoins' || line.group === 'envies' || line.group === 'remboursements'
+		);
 		const plannedIncomeCents = data.lines.filter((line) => line.group === 'revenus').reduce((sum, l) => sum + l.plannedCents, 0);
 		const plannedExpensesCents = data.lines
 			.filter((line) => line.group === 'besoins' || line.group === 'envies' || line.group === 'remboursements')
@@ -104,7 +110,7 @@ const BudgetPage: FunctionComponent = () => {
 		const splitSlices: Array<PieSliceItem> = SPENDING_GROUPS.map((group) => ({
 			key: group,
 			label: translate(`categoryGroups.${group}`),
-			value: data.split[group].amountCents / 100,
+			value: Math.max(0, data.split[group].amountCents) / 100,
 		}));
 
 		return (
@@ -122,7 +128,7 @@ const BudgetPage: FunctionComponent = () => {
 								{translate('budget.configureDefault')}
 							</Button>
 						)}
-						{data.planMode === 'custom' && data.isForecast && (
+						{data.planMode === 'custom' && (
 							<Popconfirm
 								title={translate('budget.resetToDefaultConfirm')}
 								okText={translate('budget.resetToDefault')}
@@ -206,6 +212,7 @@ const BudgetPage: FunctionComponent = () => {
 					</Col>
 					<Col xs={24} xl={9}>
 						<Space orientation="vertical" size="middle" className="w-full">
+							<BudgetTrendsCard month={month} onManageOutlook={() => setActiveTab('outlook')} />
 							<Card size="small" title={translate(hasActualExpenses ? 'budget.expensesPieTitle' : 'budget.plannedPieTitle')}>
 								<PieDistributionChart
 									items={categorySlices}
@@ -255,17 +262,7 @@ const BudgetPage: FunctionComponent = () => {
 		);
 	})();
 
-	const historyTab = (
-		<Card size="small" title={translate('budget.historyTitle')}>
-			<TimeSeriesChart
-				data={(history.data ?? []).flatMap((point) => [
-					{period: monthLabel(point.month), value: point.salaryCents / 100, series: translate('budget.salary')},
-					{period: monthLabel(point.month), value: point.capacityCents / 100, series: translate('budget.capacity')},
-				])}
-				format={(value) => moneyShort(value * 100)}
-			/>
-		</Card>
-	);
+	const historyTab = <BudgetHistoryPanel points={history.data ?? []} />;
 
 	const forecastRows = forecast.data ?? [];
 	const forecastTab = (
@@ -305,6 +302,12 @@ const BudgetPage: FunctionComponent = () => {
 							const tone = row.plannedIncomeCents > 0 && cents > row.plannedIncomeCents ? 'critical' : cents > 0 ? 'warning' : 'neutral';
 							return <TrendValue value={money(cents)} tone={tone} />;
 						},
+					},
+					{
+						title: translate('budget.oneOff'),
+						dataIndex: 'plannedOneOffCents',
+						align: 'right',
+						render: (cents: number) => (cents > 0 ? <TrendValue value={money(cents)} tone="warning" /> : '—'),
 					},
 					{
 						title: translate('budget.savings'),
@@ -371,7 +374,9 @@ const BudgetPage: FunctionComponent = () => {
 					onChange={setActiveTab}
 					items={[
 						{key: 'month', label: translate('budget.tabs.month'), children: monthTab},
+						{key: 'categorize', label: translate('budget.tabs.categorize'), children: <CategorizationPanel onUpdated={refreshBudgetViews} />},
 						{key: 'template', label: translate('budget.tabs.template'), children: <BudgetTemplatePanel onUpdated={refreshBudgetViews} />},
+						{key: 'outlook', label: translate('budget.tabs.outlook'), children: <BudgetOutlookPanel onUpdated={refreshBudgetViews} />},
 						{key: 'forecast', label: translate('budget.tabs.forecast'), children: forecastTab},
 						{key: 'history', label: translate('budget.tabs.history'), children: historyTab},
 					]}

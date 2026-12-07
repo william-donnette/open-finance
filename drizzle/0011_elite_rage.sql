@@ -1,0 +1,1 @@
+ALTER TABLE `transactions` ADD `goal_id` integer REFERENCES goals(id);

@@ -1,22 +1,19 @@
 /**
  * Commandes en ligne d'Open Finance : `npm run cli -- <commande> [options]`.
- * Elles appellent les mêmes services que l'application (imports idempotents, contrôles, sauvegarde).
+ * Elles appellent les mêmes services que l'application (contrôles, rapport, sauvegarde, export/import, réinitialisation).
  */
-import {basename, resolve} from 'node:path';
-import {readdirSync} from 'node:fs';
-import {createBackup, exportJson, importJson, restoreBackup} from '@server/backup/backup';
+import {resolve} from 'node:path';
+import {createBackup, exportJson, importJson, resetDatabase, restoreBackup} from '@server/backup/backup';
 import {exportCsvToFile, importCsvFromFile} from '@server/backup/csv-export';
-import {recordConflicts, runChecks} from '@server/checks/run-checks';
-import {closeDb, getDb} from '@server/db/client';
-import {IMPORT_DIR} from '@server/env';
-import {importBanque} from '@server/importers/excel-banque';
-import {importBudgetAnnuel} from '@server/importers/excel-budget-annuel';
-import {importFromMaybe} from '@server/importers/maybe-import';
+import {runChecks} from '@server/checks/run-checks';
+import {adoptLocalData, createUser, resetTwoFactor, setPassword} from '@server/auth/admin';
+import {findUserByUsername, listUsers} from '@server/auth/users';
+import {closeAllDbs, getDb} from '@server/db/client';
 import {seedDemo} from '@server/importers/seed-demo';
-import type {ImportReport} from '@server/importers/writer';
-import {runPersonalMigration} from '@server/migrations/personal-data';
 import {generateMonthlyReport} from '@server/reports/monthly';
 import {runDailySync} from '@server/scheduler/jobs';
+import {recategorizeTransactions} from '@server/services/categorization';
+import {accountContextFor, authEnabled, localAccount, runAsAccount, type AccountContext} from '@server/tenancy/account-context';
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -27,61 +24,82 @@ const option = (name: string): string | undefined => {
 };
 /** Premier argument qui n'est ni une option ni la valeur d'une option. */
 const positional = (): string | undefined =>
-	args.slice(1).find((arg, index, all) => !arg.startsWith('--') && !(all[index - 1]?.startsWith('--') && all[index - 1] !== '--dry-run'));
+	args
+		.slice(1)
+		.find((arg, index, all) => !arg.startsWith('--') && !(all[index - 1]?.startsWith('--') && !['--dry-run', '--replace', '--yes'].includes(all[index - 1] ?? '')));
 
-const printReport = (title: string, report: ImportReport): void => {
-	console.info(`\n${title}`);
-	console.info(
-		`  créées : ${report.created} · mises à jour : ${report.updated} · ignorées (déjà présentes) : ${report.skipped} · conflits : ${report.conflicts.length}`
-	);
-	for (const conflict of report.conflicts.slice(0, 20)) {
-		console.info(
-			`  ⚠ compte ${conflict.accountId} au ${conflict.date} : ${conflict.keptCents / 100} € (${conflict.keptSource}) gardé, ${conflict.ignoredCents / 100} € (${conflict.ignoredSource}) écarté`
-		);
+/** Mot de passe lu sur l'entrée standard (jamais en argument : il resterait dans l'historique du shell). */
+const readPassword = async (): Promise<string> => {
+	const chunks: Array<Buffer> = [];
+	for await (const chunk of process.stdin) {
+		chunks.push(Buffer.from(chunk as Uint8Array));
 	}
-	for (const warning of report.warnings) {
-		console.info(`  ⚠ ${warning}`);
+	return Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+};
+
+const requireUsername = (usage: string): string => {
+	const name = positional();
+	if (!name) {
+		throw new Error(`Usage : ${usage}`);
+	}
+	return name;
+};
+
+const requireAuth = (): void => {
+	if (!authEnabled()) {
+		throw new Error('Commande réservée au mode multi-comptes (AUTH_ENABLED=true).');
 	}
 };
 
-const importExcel = async (): Promise<void> => {
-	const dryRun = hasFlag('dry-run');
-	const explicit = positional();
-	const files = explicit
-		? [resolve(explicit)]
-		: readdirSync(IMPORT_DIR)
-				.filter((file) => file.endsWith('.xlsx'))
-				.map((file) => resolve(IMPORT_DIR, file));
-	if (dryRun) {
-		console.info('Simulation (--dry-run) : rien ne sera écrit.');
-	}
-	// Banque d'abord : le budget s'appuie sur les données de référence qu'elle complète
-	for (const file of files.filter((f) => /banque/i.test(basename(f)))) {
-		const report = await importBanque({db: getDb(), input: file, fileName: basename(file), dryRun});
-		printReport(`Banque : ${basename(file)}`, report);
-		if (!dryRun) {
-			recordConflicts(getDb(), report.conflicts);
+/** Administration des comptes du mode multi-comptes (hors de toute base de compte). */
+const USER_COMMANDS: Record<string, () => Promise<void>> = {
+	'user-create': async () => {
+		requireAuth();
+		const name = requireUsername('echo "<mot de passe>" | npm run cli -- user-create <identifiant> [--adopt-local-data]');
+		await createUser({name, password: await readPassword()});
+		console.info(`Compte ${name.toLowerCase()} créé. La double authentification sera demandée à la première connexion.`);
+		if (hasFlag('adopt-local-data')) {
+			const moved = await adoptLocalData(name);
+			console.info(moved.length > 0 ? `Données locales reprises : ${moved.join(', ')}.` : 'Aucune donnée locale à reprendre.');
 		}
+	},
+	'user-list': async () => {
+		requireAuth();
+		for (const user of await listUsers()) {
+			console.info(`${user.username ?? '?'}\t${user.twoFactorEnabled ? 'double authentification active' : 'double authentification à activer'}`);
+		}
+	},
+	'user-set-password': async () => {
+		requireAuth();
+		const name = requireUsername('echo "<mot de passe>" | npm run cli -- user-set-password <identifiant>');
+		await setPassword({name, password: await readPassword()});
+		console.info(`Mot de passe de ${name} remplacé, sessions fermées.`);
+	},
+	'user-reset-2fa': async () => {
+		requireAuth();
+		const name = requireUsername('npm run cli -- user-reset-2fa <identifiant>');
+		await resetTwoFactor(name);
+		console.info(`Double authentification de ${name} réinitialisée : à réenregistrer à la prochaine connexion.`);
+	},
+};
+
+/** Compte visé par une commande de données : le compte local, ou `--account <identifiant>` en mode multi-comptes. */
+const targetAccount = async (): Promise<AccountContext> => {
+	if (!authEnabled()) {
+		return localAccount();
 	}
-	for (const file of files.filter((f) => /budget/i.test(basename(f)))) {
-		printReport(`Budget annuel : ${basename(file)}`, await importBudgetAnnuel({db: getDb(), input: file, fileName: basename(file), dryRun}));
+	const name = option('account');
+	if (!name) {
+		throw new Error('Mode multi-comptes : précisez le compte avec --account <identifiant>.');
 	}
-	if (!dryRun) {
-		console.info(`\nContrôles : ${runChecks(getDb()).open} alerte(s) ouverte(s).`);
+	const user = await findUserByUsername(name);
+	if (!user) {
+		throw new Error(`Compte inconnu : ${name}`);
 	}
+	return accountContextFor(user.id);
 };
 
 const COMMANDS: Record<string, () => Promise<void>> = {
-	'import-excel': importExcel,
-	'import-maybe': async () => {
-		const dryRun = hasFlag('dry-run');
-		const report = await importFromMaybe(getDb(), {dryRun});
-		if (!report) {
-			console.info('Maybe Finance non configuré dans data/.env.');
-			return;
-		}
-		printReport('Import ponctuel Maybe Finance', report);
-	},
 	sync: async () => {
 		console.info(JSON.stringify(await runDailySync(getDb()), null, 2));
 	},
@@ -89,9 +107,13 @@ const COMMANDS: Record<string, () => Promise<void>> = {
 		const result = runChecks(getDb());
 		console.info(`${result.open} alerte(s) ouverte(s), ${result.resolved} résolue(s).`);
 	},
+	recategorize: async () => {
+		const result = recategorizeTransactions(getDb());
+		console.info(`${result.recategorized} opération(s) recatégorisée(s), ${result.paired} virement(s) interne(s) apparié(s).`);
+	},
 	report: async () => {
 		const report = await generateMonthlyReport(getDb(), {month: option('month')});
-		console.info(`Rapport ${report.month} généré${report.advice ? ' avec les conseils de l’assistant' : ' (assistant indisponible)'}.`);
+		console.info(`Rapport ${report.month} généré.`);
 	},
 	backup: async () => {
 		console.info(`Sauvegarde chiffrée : ${await createBackup({passphrase: option('passphrase'), destination: option('to')})}`);
@@ -133,31 +155,32 @@ const COMMANDS: Record<string, () => Promise<void>> = {
 			console.info(`  · ${section} : ${total}`);
 		}
 	},
+	reset: async () => {
+		if (!hasFlag('yes')) {
+			throw new Error('Confirmation requise : relancez avec `reset --yes` après avoir vérifié votre sauvegarde.');
+		}
+		resetDatabase(getDb());
+		console.info('Base réinitialisée : seules les données de référence sont conservées.');
+	},
 	'seed-demo': async () => {
 		seedDemo(getDb());
 		console.info('Jeu de démonstration créé.');
 	},
-	'migrate-personal': async () => {
-		const dryRun = hasFlag('dry-run');
-		const result = await runPersonalMigration(getDb(), {dryRun});
-		console.info(`Catalogue personnel : ${result.accountsCreated} compte(s), ${result.loansCreated} crédit(s) ajouté(s).`);
-		for (const item of result.filesImported) {
-			printReport(item.file, item.report);
-		}
-		if (!dryRun) {
-			console.info(`\nContrôles : ${result.openAlerts} alerte(s) ouverte(s).`);
-		}
-	},
 };
 
 const main = async (): Promise<void> => {
+	const userCommand = command ? USER_COMMANDS[command] : undefined;
+	if (userCommand) {
+		await userCommand();
+		return;
+	}
 	const run = command ? COMMANDS[command] : undefined;
 	if (!run) {
-		console.info(`Commandes : ${Object.keys(COMMANDS).join(', ')}`);
+		console.info(`Commandes : ${[...Object.keys(COMMANDS), ...Object.keys(USER_COMMANDS)].join(', ')}`);
 		process.exitCode = 1;
 		return;
 	}
-	await run();
+	await runAsAccount(await targetAccount(), run);
 };
 
 main()
@@ -165,4 +188,4 @@ main()
 		console.error(error instanceof Error ? error.message : error);
 		process.exitCode = 1;
 	})
-	.finally(() => closeDb());
+	.finally(() => closeAllDbs());

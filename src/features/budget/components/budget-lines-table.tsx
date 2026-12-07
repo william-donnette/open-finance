@@ -1,5 +1,8 @@
 import {useCurrency} from '@core/hooks/useCurrency';
-import type {BudgetLineDto} from '@core/interfaces/api';
+import {useMetric} from '@core/hooks/useMetric';
+import type {BudgetLineDto, BudgetSuggestionDto} from '@core/interfaces/api';
+import {isAutoSavingsCategoryName} from '@core/metrics/budget';
+import BudgetSuggestedCell from '@features/budget/components/budget-suggested-cell';
 import {useCreate, useTranslate} from '@refinedev/core';
 import {consumptionTone, signVisual, toneColor} from '@ui/metric-tone';
 import {compareNullableNumber, compareText} from '@ui/table-sorters';
@@ -18,6 +21,8 @@ const BudgetLinesTable: FunctionComponent<BudgetLinesTableProps> = ({month, line
 	const translate = useTranslate();
 	const {money, percent} = useCurrency();
 	const {mutate} = useCreate();
+	const suggestion = useMetric<BudgetSuggestionDto>('metrics/budget-suggestion');
+	const suggested = new Map((suggestion.data?.lines ?? []).map((line) => [line.categoryId, line]));
 
 	const savePlan = (line: BudgetLineDto, euros: number | null): void => {
 		const plannedCents = Math.round((euros ?? 0) * 100) || 0;
@@ -56,23 +61,38 @@ const BudgetLinesTable: FunctionComponent<BudgetLinesTableProps> = ({month, line
 					dataIndex: 'plannedCents',
 					align: 'right',
 					sorter: (a, b) => a.plannedCents - b.plannedCents,
-					render: (_, line) => (
-						<Space size={6}>
-							<Tag color={line.isCustom ? 'warning' : 'blue'}>
-								{translate(line.isCustom ? 'budget.lineCustom' : 'budget.lineDefault')}
-							</Tag>
-							<InputNumber
-								key={`${month}-${line.categoryId}-${line.plannedCents}-${line.isCustom ? 'c' : 'd'}`}
-								size="small"
-								min={0}
-								step={10}
-								defaultValue={line.plannedCents / 100}
-								suffix="€"
-								onBlur={(event) => savePlan(line, Number(event.target.value.replace(/\s/g, '').replace(',', '.')) || 0)}
-								aria-label={translate('budget.planned')}
-							/>
-						</Space>
-					),
+					render: (_, line) =>
+						line.group === 'epargne' && isAutoSavingsCategoryName(line.categoryName) ? (
+							<Space size={6}>
+								<Tag color="cyan">{translate('budget.lineAuto')}</Tag>
+								<span>{money(line.plannedCents)}</span>
+							</Space>
+						) : (
+							<Space size={6}>
+								<Tag color={line.isCustom ? 'warning' : 'blue'}>
+									{translate(line.isCustom ? 'budget.lineCustom' : 'budget.lineDefault')}
+								</Tag>
+								<InputNumber
+									key={`${month}-${line.categoryId}-${line.plannedCents}-${line.isCustom ? 'c' : 'd'}`}
+									size="small"
+									min={0}
+									step={10}
+									defaultValue={line.plannedCents / 100}
+									suffix="€"
+									onBlur={(event) => savePlan(line, Number(event.target.value.replace(/\s/g, '').replace(',', '.')) || 0)}
+									aria-label={translate('budget.planned')}
+								/>
+							</Space>
+						),
+				},
+				{
+					title: translate('budget.suggestion.suggested'),
+					key: 'suggested',
+					align: 'right',
+					sorter: (a, b) =>
+						(suggested.get(a.categoryId)?.suggestedCents ?? 0) -
+						(suggested.get(b.categoryId)?.suggestedCents ?? 0),
+					render: (_, line) => <BudgetSuggestedCell item={suggested.get(line.categoryId)} />,
 				},
 				{
 					title: translate('budget.actual'),
@@ -89,7 +109,7 @@ const BudgetLinesTable: FunctionComponent<BudgetLinesTableProps> = ({month, line
 					render: (cents: number, line) => {
 						const higherIsBetter = line.group === 'revenus' || line.group === 'epargne';
 						const visual = signVisual(cents, {invert: !higherIsBetter});
-						return <TrendValue value={money(cents)} tone={visual.tone} trend={visual.trend} strong={cents !== 0} />;
+						return <TrendValue value={money(cents)} tone={visual.tone} strong={cents !== 0} />;
 					},
 				},
 				{

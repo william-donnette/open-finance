@@ -1,17 +1,14 @@
 # Déploiement local sécurisé d'Open Finance (écoute strictement sur 127.0.0.1:3000).
 #
 # Architecture :
-#   - Base de données : SQLite embarqué (fichier `/data/open-finance.db` dans le volume `open_finance_data`,
-#     aucun serveur BDD externe à administrer).
-#   - Mode recommandé (par défaut, 2 conteneurs découplés `open-finance` + `ollama`) :
-#       docker compose up -d
-#       docker compose exec ollama ollama pull qwen2.5:7b   # (ou `docker compose --profile init up ollama-pull`)
-#   - Mode tout-en-un (1 seul conteneur avec Ollama intégré) :
-#       docker compose --profile assistant up -d open-finance-assistant
+#   - Conteneur unique `open-finance` avec SQLite embarqué (`/data/open-finance.db` dans le volume `open_finance_data`).
+#   - Accès optionnel par un assistant externe via le serveur MCP local (`/api/mcp`, protégé par clé d'API).
+#
+# Lancement :
+#   docker compose up -d
 #
 # Pour tester la branche `develop`, définissez dans `.env` :
 #   OPEN_FINANCE_IMAGE=willdonn/open-finance:develop
-#   OPEN_FINANCE_ASSISTANT_IMAGE=willdonn/open-finance:assistant-develop
 
 services:
   # ─── Application Open Finance (image légère + SQLite embarqué) ───
@@ -26,113 +23,34 @@ services:
     init: true
     security_opt:
       - no-new-privileges:true
+    # Aucune capacité Linux nécessaire (port 3000, utilisateur non-root)
+    cap_drop:
+      - ALL
     ports:
       - "127.0.0.1:3000:3000"
     env_file:
       - path: .env
         required: false
-    # Prioritaire sur `.env` pour conserver les chemins et hôtes internes Docker
+    # Prioritaire sur `.env` pour conserver les chemins internes Docker
     environment:
       DATA_DIR: /data
       BACKUP_DIR: /backups
-      OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
       TZ: ${TZ:-Europe/Paris}
       SYNC_CRON: ${SYNC_CRON:-0 6 * * *}
       REPORT_CRON: ${REPORT_CRON:-0 7 1 * *}
       # Phrase de passe des sauvegardes chiffrées (lue depuis .env racine, jamais dans /data)
       BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
-    depends_on:
-      - ollama
-    networks:
-      - open-finance-net
+      OPEN_FINANCE_ALLOWED_HOSTS: ${OPEN_FINANCE_ALLOWED_HOSTS:-}
+      # Mode multi-comptes (connexion + double authentification obligatoire) : voir .env.example
+      AUTH_ENABLED: ${AUTH_ENABLED:-false}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_BASE_URL: ${AUTH_BASE_URL:-http://127.0.0.1:3000}
+      AUTH_ALLOW_SIGNUP: ${AUTH_ALLOW_SIGNUP:-false}
+      AUTH_IP_HEADER: ${AUTH_IP_HEADER:-}
     volumes:
       - open_finance_data:/data
       - open_finance_backups:/backups
-
-  # ─── Serveur LLM local Ollama (réseau interne uniquement, aucun port exposé) ───
-  ollama:
-    image: ollama/ollama:latest
-    container_name: open-finance-ollama
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    environment:
-      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks:
-      - open-finance-net
-    volumes:
-      - ollama_models:/root/.ollama
-    # Décommentez pour activer l'accélération GPU NVIDIA :
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
-
-  # ─── Initialisation ponctuelle du modèle Ollama (`docker compose --profile init up ollama-pull`) ───
-  ollama-pull:
-    profiles: ["init"]
-    image: ollama/ollama:latest
-    container_name: open-finance-ollama-pull
-    restart: "no"
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
-    entrypoint: ["/bin/sh", "-c", "ollama pull \"$${OLLAMA_MODEL}\""]
-    networks:
-      - open-finance-net
-
-  # ─── Variante tout-en-un mono-conteneur (Open Finance + Ollama embarqué) ───
-  open-finance-assistant:
-    profiles: ["assistant"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: assistant
-    image: ${OPEN_FINANCE_ASSISTANT_IMAGE:-willdonn/open-finance:assistant-latest}
-    container_name: open-finance-assistant
-    restart: unless-stopped
-    init: true
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      - "127.0.0.1:3000:3000"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      DATA_DIR: /data
-      BACKUP_DIR: /backups
-      OLLAMA_HOST: http://127.0.0.1:11434
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
-      OLLAMA_MODELS: /models
-      OLLAMA_AUTO_PULL: ${OLLAMA_AUTO_PULL:-false}
-      TZ: ${TZ:-Europe/Paris}
-      SYNC_CRON: ${SYNC_CRON:-0 6 * * *}
-      REPORT_CRON: ${REPORT_CRON:-0 7 1 * *}
-      BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
-    volumes:
-      - open_finance_data:/data
-      - open_finance_backups:/backups
-      - ollama_models:/models
-
-networks:
-  open-finance-net:
-    driver: bridge
 
 volumes:
   open_finance_data:
   open_finance_backups:
-  ollama_models:

@@ -1,9 +1,9 @@
 import 'server-only';
-import {FI_DEFINITIONS, GOAL_STATUSES, GOAL_TYPES, RISK_TOLERANCES} from '@core/interfaces/finance';
-import type {Db} from '@server/db/client';
-import {goals, profile} from '@server/db/schema';
+import {FI_DEFINITIONS, GOAL_SAVINGS_SOURCES, GOAL_TYPES, RISK_TOLERANCES} from '@core/interfaces/finance';
+import type {Db, Tx} from '@server/db/client';
+import {conversations, goals, profile, proposals, transactions} from '@server/db/schema';
 import {ensureReferenceData} from '@server/importers/writer';
-import {eq} from 'drizzle-orm';
+import {and, eq} from 'drizzle-orm';
 import {z} from 'zod';
 
 /** Date `YYYY-MM-DD` ou mois `YYYY-MM` (ramené au 1er du mois) : « juin 2058 » devient `2058-06-01`. */
@@ -21,9 +21,8 @@ export const goalInputSchema = z.object({
 	targetDate: targetDateSchema,
 	allocatedCents: z.number().int().min(0).default(0),
 	accountIds: z.array(z.number().int()).default([]),
-	priority: z.number().int().min(1).max(5).default(3),
 	assumedReturn: z.number().min(-0.5).max(0.5).default(0),
-	status: z.enum(GOAL_STATUSES).default('actif'),
+	savingsSource: z.enum(GOAL_SAVINGS_SOURCES).default('projets'),
 });
 export type GoalInputPayload = z.input<typeof goalInputSchema>;
 
@@ -36,7 +35,7 @@ const assertTarget = (type: string | undefined, targetCents: number | null | und
 	}
 };
 
-export const createGoal = (db: Db, payload: unknown): typeof goals.$inferSelect => {
+export const createGoal = (db: Db | Tx, payload: unknown): typeof goals.$inferSelect => {
 	const values = goalInputSchema.parse(payload);
 	assertTarget(values.type, values.targetCents);
 	return db
@@ -46,7 +45,7 @@ export const createGoal = (db: Db, payload: unknown): typeof goals.$inferSelect 
 		.get();
 };
 
-export const updateGoal = (db: Db, id: number, payload: unknown): typeof goals.$inferSelect => {
+export const updateGoal = (db: Db | Tx, id: number, payload: unknown): typeof goals.$inferSelect => {
 	const values = goalUpdateSchema.parse(payload);
 	const existing = db.select().from(goals).where(eq(goals.id, id)).get();
 	if (!existing) {
@@ -63,6 +62,7 @@ export const updateGoal = (db: Db, id: number, payload: unknown): typeof goals.$
 
 export const profileSchema = z.object({
 	birthYear: z.number().int().min(1900).max(2100).nullish(),
+	holderName: z.string().trim().max(120).nullish(),
 	situation: z.string().max(500).nullish(),
 	netMonthlyIncomeCents: z.number().int().min(0).nullish(),
 	riskTolerance: z.enum(RISK_TOLERANCES).optional(),
@@ -83,7 +83,7 @@ export const profileSchema = z.object({
 	interviewDone: z.boolean().optional(),
 });
 
-export const saveProfile = (db: Db, payload: unknown): typeof profile.$inferSelect => {
+export const saveProfile = (db: Db | Tx, payload: unknown): typeof profile.$inferSelect => {
 	ensureReferenceData(db);
 	const values = profileSchema.parse(payload);
 	return db
@@ -95,3 +95,18 @@ export const saveProfile = (db: Db, payload: unknown): typeof profile.$inferSele
 };
 
 export class NotFoundError extends Error {}
+
+/**
+ * Supprime un objectif en gardant l'historique de ses discussions : les fils et propositions sont détachés,
+ * les propositions encore en attente sont refusées.
+ */
+export const deleteGoal = (db: Db, id: number): void => {
+	db.transaction((tx) => {
+		const now = new Date().toISOString();
+		tx.update(proposals).set({status: 'refusee', decidedAt: now}).where(and(eq(proposals.goalId, id), eq(proposals.status, 'en_attente'))).run();
+		tx.update(proposals).set({goalId: null}).where(eq(proposals.goalId, id)).run();
+		tx.update(transactions).set({goalId: null}).where(eq(transactions.goalId, id)).run();
+		tx.update(conversations).set({goalId: null, status: 'terminee', updatedAt: now}).where(eq(conversations.goalId, id)).run();
+		tx.delete(goals).where(eq(goals.id, id)).run();
+	});
+};

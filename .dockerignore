@@ -1,6 +1,8 @@
 # Dépendances et artefacts de build
 node_modules/
 .next/
+build/
+dist/
 coverage/
 *.tsbuildinfo
 

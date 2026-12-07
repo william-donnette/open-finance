@@ -1,3 +1,4 @@
+import {withAccount} from '@server/http/account-route';
 import {getDb} from '@server/db/client';
 import {handle} from '@server/http/responses';
 import {loadFinanceData} from '@server/services/finance-data';
@@ -6,10 +7,13 @@ import {NextResponse, type NextRequest} from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(): Promise<NextResponse> {
+async function handleGet(): Promise<NextResponse> {
 	return handle(() => NextResponse.json(loadFinanceData(getDb()).profile));
 }
 
-export async function PUT(request: NextRequest): Promise<NextResponse> {
+async function handlePut(request: NextRequest): Promise<NextResponse> {
 	return handle(async () => NextResponse.json(saveProfile(getDb(), await request.json())));
 }
+
+export const GET = withAccount(handleGet);
+export const PUT = withAccount(handlePut);

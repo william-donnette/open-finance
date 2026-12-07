@@ -1,3 +1,4 @@
+import {withAccount} from '@server/http/account-route';
 import {getDb} from '@server/db/client';
 import {handle} from '@server/http/responses';
 import {resetMonthBudgetToDefault, saveMonthAsDefaultBudget} from '@server/services/budget-templates';
@@ -10,7 +11,7 @@ const bodySchema = z.object({
 });
 
 /** Bascule un mois vers le budget par défaut (`reset`) ou promeut ce mois comme budget type (`save-as-default`). */
-export async function POST(request: NextRequest): Promise<NextResponse> {
+async function handlePost(request: NextRequest): Promise<NextResponse> {
 	return handle(async () => {
 		const input = bodySchema.parse(await request.json());
 		const db = getDb();
@@ -19,3 +20,5 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 		);
 	});
 }
+
+export const POST = withAccount(handlePost);

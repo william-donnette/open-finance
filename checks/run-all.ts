@@ -4,7 +4,7 @@
  * 1. Parité des traductions fr/en, variables d'interpolation et clés utilisées (AST TypeScript).
  * 2. Absence de texte utilisateur en dur dans le JSX (`app/`, `src/features/`, `src/ui/`).
  * 3. Architecture : sens des dépendances, pureté de `src/core/metrics/` et nommage des fichiers.
- * 4. ESLint sur `app`, `src`, `scripts` et `checks`.
+ * 4. ESLint sur `app`, `src`, `scripts`, `checks` et `electron`.
  */
 import {spawnSync} from 'node:child_process';
 import {existsSync, readdirSync, readFileSync, statSync} from 'node:fs';
@@ -189,6 +189,7 @@ const checkArchitecture = (): Array<string> => {
 		...walk('src', ['.ts', '.tsx']),
 		...walk('scripts', ['.ts']),
 		...walk('checks', ['.ts']),
+		...walk('electron', ['.ts']),
 	];
 
 	const forbiddenMetricsImports = ['drizzle-orm', 'better-sqlite3', 'node:fs', 'ollama', 'exceljs', 'node-cron'];
@@ -233,13 +234,39 @@ const checkArchitecture = (): Array<string> => {
 			}
 		}
 	}
+	return [...errors, ...checkAccountRoutes()];
+};
+
+/**
+ * Routes sans compte : authentification, état de connexion, santé du serveur et MCP (clé d'API liée à un compte).
+ * Toute autre route `app/api/**` doit s'exécuter dans le compte connecté via `withAccount`.
+ */
+const ROUTES_WITHOUT_ACCOUNT = new Set(['app/api/auth/[...all]/route.ts', 'app/api/account/status/route.ts', 'app/api/health/route.ts', 'app/api/mcp/route.ts']);
+
+/** Chaque méthode exportée d'une route de données doit être enveloppée par `withAccount` (isolation des comptes). */
+const checkAccountRoutes = (): Array<string> => {
+	const errors: Array<string> = [];
+	for (const file of walk('app/api', ['route.ts'])) {
+		if (ROUTES_WITHOUT_ACCOUNT.has(file)) {
+			continue;
+		}
+		const source = readFileSync(path.join(ROOT, file), 'utf8');
+		if (/^export (async )?function (GET|POST|PUT|PATCH|DELETE)\b/m.test(source)) {
+			errors.push(`${file} : une méthode exportée doit être enveloppée par withAccount (export const GET = withAccount(...))`);
+		}
+		for (const match of source.matchAll(/^export const (GET|POST|PUT|PATCH|DELETE)\s*=\s*(.*)$/gm)) {
+			if (!(match[2] ?? '').startsWith('withAccount(')) {
+				errors.push(`${file} : ${match[1] ?? ''} doit être enveloppé par withAccount`);
+			}
+		}
+	}
 	return errors;
 };
 
 /** Exécute ESLint via son binaire Node (compatible Windows et Linux sans wrapper shell). */
 const runEslint = (): boolean => {
 	const eslintBin = path.join(ROOT, 'node_modules/eslint/bin/eslint.js');
-	const result = spawnSync(process.execPath, [eslintBin, 'app', 'src', 'scripts', 'checks'], {stdio: 'inherit'});
+	const result = spawnSync(process.execPath, [eslintBin, 'app', 'src', 'scripts', 'checks', 'electron'], {stdio: 'inherit'});
 	return result.status === 0;
 };
 

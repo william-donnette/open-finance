@@ -3,7 +3,7 @@ import {AVERAGE_WINDOWS} from '@core/interfaces/finance';
 import {useTable} from '@refinedev/antd';
 import {useTranslate, useUpdate} from '@refinedev/core';
 import {compareText} from '@ui/table-sorters';
-import {InputNumber, Select, Table} from 'antd';
+import {InputNumber, Select, Switch, Table} from 'antd';
 import type {FunctionComponent} from 'react';
 
 interface AssetClassRow {
@@ -14,6 +14,7 @@ interface AssetClassRow {
 	expectedNetReturn: number;
 	valueAverageWindow: string;
 	gainAverageWindow: string;
+	enabled: boolean;
 }
 
 /** Paramètres des classes d'actifs (fiscalité, risque, rendement espéré, fenêtres de moyenne), modifiables sur place. */
@@ -46,6 +47,19 @@ const AssetClassesTable: FunctionComponent = () => {
 
 	return (
 		<Table<AssetClassRow> {...tableProps} rowKey="id" size="small" scroll={{x: 'max-content'}}>
+			<Table.Column<AssetClassRow>
+				dataIndex="enabled"
+				title={translate('settings.classEnabled')}
+				sorter={(a, b) => Number(a.enabled) - Number(b.enabled)}
+				render={(value: boolean, row) => (
+					<Switch
+						size="small"
+						checked={value}
+						onChange={(next) => save(row, {enabled: next})}
+						aria-label={translate(`assetClasses.${row.code}`)}
+					/>
+				)}
+			/>
 			<Table.Column<AssetClassRow> dataIndex="code" title={translate('patrimony.class')} sorter={(a, b) => compareText(translate(`assetClasses.${a.code}`), translate(`assetClasses.${b.code}`))} render={(code: string) => translate(`assetClasses.${code}`)} />
 			<Table.Column<AssetClassRow> dataIndex="taxRate" title={translate('settings.taxRate')} sorter={(a, b) => a.taxRate - b.taxRate} render={(value: number, row) => renderPercentCell('taxRate', value, row)} />
 			<Table.Column<AssetClassRow>

@@ -1,6 +1,6 @@
 import 'server-only';
 import {SOURCE_RANK, type SourceKind} from '@core/interfaces/finance';
-import type {Db} from '@server/db/client';
+import type {Db, Tx} from '@server/db/client';
 import {
 	accounts,
 	assetClasses,
@@ -52,11 +52,11 @@ export const sourceIdOf = (...parts: ReadonlyArray<string | number | null>): str
 const CONFLICT_TOLERANCE_CENTS = 100;
 
 /**
- * Crée uniquement le référentiel générique minimal d'une base vierge : les 9 classes d'actifs
+ * Crée uniquement le référentiel générique minimal d'une base vierge : les 23 classes d'actifs
  * et la ligne de profil par défaut (`id = 1`). Aucun compte ni crédit personnel n'est injecté ici
  * afin que l'application puisse démarrer vierge pour n'importe quel utilisateur.
  */
-export const ensureReferenceData = (db: Db): void => {
+export const ensureReferenceData = (db: Db | Tx): void => {
 	db.transaction((tx) => {
 		for (const assetClass of ASSET_CLASS_DEFAULTS) {
 			tx.insert(assetClasses)
@@ -75,11 +75,11 @@ export const ensureReferenceData = (db: Db): void => {
 		for (const category of DEFAULT_CATEGORIES) {
 			tx.insert(categories).values({name: category.name, group: category.group}).onConflictDoNothing().run();
 		}
-		tx.insert(profile).values({id: 1}).onConflictDoNothing().run();
+		// Suivi des cours actif dès le départ (identifiants publics seulement) ; désactivable dans les paramètres
+		tx.insert(profile).values({id: 1, marketDataEnabled: true}).onConflictDoNothing().run();
 	});
 };
 
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export const ensureInstitution = (db: Db | Tx, name: string): number => {
 	db.insert(institutions).values({name}).onConflictDoNothing().run();
@@ -114,7 +114,7 @@ export const ensureCategory = (db: Db | Tx, mapping: CategoryMapping): number =>
 };
 
 export interface SourceInfo {
-	/** Libellé de la source : `excel:Banque.xlsx`, `api:maybe`, `saisie`… */
+	/** Libellé de la source : `document:releve_compte`, `saisie`, `demo`… */
 	readonly label: string;
 	readonly kind: SourceKind;
 }

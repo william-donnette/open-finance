@@ -1,0 +1,1 @@
+ALTER TABLE `goals` ADD `savings_source` text DEFAULT 'projets' NOT NULL;

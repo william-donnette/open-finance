@@ -15,6 +15,97 @@
       "when": 1796296998827,
       "tag": "0001_flat_thor_girl",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796464789485,
+      "tag": "0002_red_dagger",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796465348256,
+      "tag": "0003_optimal_vance_astro",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796474926133,
+      "tag": "0004_premium_morgan_stark",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796475269711,
+      "tag": "0005_open_christian_walker",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796476021754,
+      "tag": "0006_parallel_snowbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796478410715,
+      "tag": "0007_low_blue_marvel",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796489462835,
+      "tag": "0008_colorful_fantastic_four",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796507392091,
+      "tag": "0009_known_butterfly",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796571732797,
+      "tag": "0010_lovely_wolverine",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796585260768,
+      "tag": "0011_elite_rage",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796585353123,
+      "tag": "0012_serious_red_hulk",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796588135282,
+      "tag": "0013_silly_bulldozer",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796644510648,
+      "tag": "0014_cheerful_frog_thor",
+      "breakpoints": true
     }
   ]
 }
