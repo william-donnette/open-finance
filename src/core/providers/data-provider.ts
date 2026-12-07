@@ -17,7 +17,7 @@ const watchSessionExpiry = (): void => {
 		if (error.statusCode === 401) {
 			window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
 		}
-		return Promise.reject(error);
+		return Promise.reject(error instanceof Error ? error : Object.assign(new Error(error.message), error));
 	});
 };
 

@@ -199,7 +199,7 @@ const loadPortfolioInputs = (db: Db): PortfolioInputs => {
 	}
 	for (const history of histories.values()) {
 		if (history.trades.length === 0) {
-			history.trades.push(...inferredSnapshotTrades([...(statementDates.get(history.accountId) ?? [])].sort(), history.snapshots));
+			history.trades.push(...inferredSnapshotTrades([...(statementDates.get(history.accountId) ?? [])].sort((a, b) => a.localeCompare(b)), history.snapshots));
 		}
 	}
 

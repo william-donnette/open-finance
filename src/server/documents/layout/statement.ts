@@ -90,7 +90,7 @@ const tableAt = (lines: ReadonlyArray<PdfLine>, index: number): Table | null => 
 		columns,
 		dateLimit,
 		labelEnd: firstAmount - 40,
-		signature: [...new Set(columns.map((column) => column.kind))].sort().join(','),
+		signature: [...new Set(columns.map((column) => column.kind))].sort((a, b) => a.localeCompare(b)).join(','),
 	};
 };
 
@@ -180,7 +180,7 @@ const labelOf = (line: PdfLine, table: Table, amounts: ReadonlyArray<NumberToken
 const OPENING_RE = /ANCIEN SOLDE|SOLDE PRECEDENT|SOLDE INITIAL|SOLDE (AU )?DEBUT|SOLDE D'OUVERTURE|SOLDE REPORTE|REPORT DE SOLDE/;
 const CLOSING_RE = /NOUVEAU SOLDE|SOLDE FINAL|SOLDE (AU )?FIN\b|SOLDE EN EUROS|SOLDE DE CLOTURE|SOLDE (CREDITEUR|DEBITEUR)|SOLDE AU[: ]*\d/;
 const INTERMEDIATE_RE = /SOLDE INTERMEDIAIRE|SOUS[- ]TOTAL|A REPORTER|TOTAL INTERMEDIAIRE/;
-const TOTALS_RE = /^TOTA(L|UX)\b|TOTAL DES (OPERATIONS|MOUVEMENTS)/;
+const TOTALS_RE = /(^TOTA(?:L|UX)\b)|TOTAL DES (?:OPERATIONS|MOUVEMENTS)/;
 const NOISE_RE = /^PAGE \d|GENERE LE|^\d+ ?\/ ?\d+$/;
 
 /** Montant signé d'un solde : négatif s'il est débiteur (mot « débiteur », colonne débit ou signe moins). */
@@ -278,7 +278,10 @@ const periodOf = (pages: ReadonlyArray<PdfPage>): {start: string | null; end: st
 		return {start, end};
 	}
 	// À défaut, la date la plus récente imprimée (date d'émission) borne l'année des dates « JJ/MM »
-	const latest = lines.flatMap((line) => dateMatches(line.text).map((match) => match.iso)).sort().at(-1);
+	const latest = lines
+		.flatMap((line) => dateMatches(line.text).map((match) => match.iso))
+		.sort((a, b) => a.localeCompare(b))
+		.at(-1);
 	return {start: null, end: latest ?? null};
 };
 
@@ -535,7 +538,7 @@ export const readStatementTable = (pages: ReadonlyArray<PdfPage>): StatementExtr
 		printedCredit -= openingCredit;
 	}
 
-	const dates = transactions.map((t) => t.date).sort();
+	const dates = transactions.map((t) => t.date).sort((a, b) => a.localeCompare(b));
 	const periodEnd = period.end ?? dates.at(-1) ?? null;
 	const periodStart = period.start ?? dates[0] ?? periodEnd;
 	if (!periodStart || !periodEnd) {

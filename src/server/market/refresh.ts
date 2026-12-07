@@ -32,7 +32,7 @@ const HISTORY_GAP_DAYS = 5;
  * trop tard, sinon depuis le dernier cours antérieur à aujourd'hui s'il date de plus de quelques jours.
  */
 export const missingHistoryFrom = (storedDates: ReadonlyArray<string>, needFrom: string, today: string): string | null => {
-	const before = storedDates.filter((date) => date < today).sort();
+	const before = storedDates.filter((date) => date < today).sort((a, b) => a.localeCompare(b));
 	const first = before[0];
 	if (!first || daysBetween(needFrom, first) > HISTORY_GAP_DAYS) {
 		return needFrom;

@@ -186,9 +186,10 @@ const parseFeedEntry = (
 	const titlePart = (breakdownPos >= 0 ? bodyText.slice(0, breakdownPos) : bodyText).trim();
 	const breakdownPart = breakdownPos >= 0 ? bodyText.slice(breakdownPos).trim() : '';
 
-	const principalMatch = /PRINCIPAL\s*:?\s*([-+]?\d[\d\s.]*,\d{2})\s*€?/i.exec(normalize(breakdownPart));
-	const interestMatch = /INTERETS?\s*:?\s*([-+]?\d[\d\s.]*,\d{2})\s*€?/i.exec(normalize(breakdownPart));
-	const taxMatch = /(?:TAXES?|PRELEVEMENTS?)\s*:?\s*([-+]?\d[\d\s.]*,\d{2})\s*€?/i.exec(normalize(breakdownPart));
+	const normBreakdown = normalize(breakdownPart);
+	const principalMatch = /PRINCIPAL[: \t]*([-+]?\d[\d .]*,\d{2})/.exec(normBreakdown);
+	const interestMatch = /INTERETS?[: \t]*([-+]?\d[\d .]*,\d{2})/.exec(normBreakdown);
+	const taxMatch = /(?:TAXES?|PRELEVEMENTS?)[: \t]*([-+]?\d[\d .]*,\d{2})/.exec(normBreakdown);
 
 	const parseMoney = (raw: string | undefined): number | null => {
 		if (!raw) {
@@ -371,7 +372,7 @@ export const readActivityFeed = (pages: ReadonlyArray<PdfPage>): StatementExtrac
 		.map((item, index) => ({...item, line: index + 1}));
 
 	const allText = pages.flatMap((page) => page.lines.map((line) => line.text)).join('\n');
-	const dates = transactions.map((t) => t.date).sort();
+	const dates = transactions.map((t) => t.date).sort((a, b) => a.localeCompare(b));
 	const periodStart = dates[0] ?? '';
 	const periodEnd = dates[dates.length - 1] ?? periodStart;
 	const netFlowCents = transactions.reduce((sum, t) => sum + t.amountCents, 0);

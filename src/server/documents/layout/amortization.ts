@@ -17,7 +17,7 @@ export interface LoanSchedule {
 /** En-tête d'un tableau d'amortissement : une colonne de capital restant dû. */
 const HEADER_RE = /RESTANT|CAPITAL DU\b|CAPITAL RESTANT|SOLDE DU CAPITAL/;
 const RATE_RE = /(TAEG|TAUX ANNUEL EFFECTIF GLOBAL|TAUX DEBITEUR|TAUX NOMINAL|TAUX)[^\d\n]{0,40}(\d{1,2}[,.]\d{1,4})\s*%/g;
-const REFERENCE_RE = /(?:N° DE (?:PRET|CONTRAT|DOSSIER)|NUMERO DE (?:PRET|CONTRAT|DOSSIER)|(?:PRET|CONTRAT|DOSSIER) N°)\s*:?\s*([A-Z0-9][A-Z0-9 -]{4,24}[A-Z0-9])/;
+const REFERENCE_RE = /(?:N° DE (?:PRET|CONTRAT|DOSSIER)|NUMERO DE (?:PRET|CONTRAT|DOSSIER)|(?:PRET|CONTRAT|DOSSIER) N°)[: \t]*([A-Z0-9][A-Z0-9 -]{4,24}[A-Z0-9])/;
 
 /**
  * Lit un tableau d'amortissement (offre de prêt, échéancier) : à partir d'un en-tête mentionnant le capital restant dû,

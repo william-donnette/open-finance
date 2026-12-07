@@ -254,7 +254,7 @@ const checkAccountRoutes = (): Array<string> => {
 		if (/^export (async )?function (GET|POST|PUT|PATCH|DELETE)\b/m.test(source)) {
 			errors.push(`${file} : une méthode exportée doit être enveloppée par withAccount (export const GET = withAccount(...))`);
 		}
-		for (const match of source.matchAll(/^export const (GET|POST|PUT|PATCH|DELETE)\s*=\s*(.*)$/gm)) {
+		for (const match of source.matchAll(/^export const (GET|POST|PUT|PATCH|DELETE)[ \t]*=[ \t]*([^ \t\r\n][^\r\n]*)?$/gm)) {
 			if (!(match[2] ?? '').startsWith('withAccount(')) {
 				errors.push(`${file} : ${match[1] ?? ''} doit être enveloppé par withAccount`);
 			}

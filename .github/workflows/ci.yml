@@ -97,24 +97,6 @@ jobs:
       - name: Smoke test du conteneur (app)
         run: bash docker/smoke-test.sh open-finance:ci-test 13000
 
-      - name: Build local de l'image tout-en-un (assistant) sur main
-        if: ${{ github.ref == 'refs/heads/main' }}
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          target: assistant
-          load: true
-          tags: open-finance-assistant:ci-test
-          build-args: |
-            APP_VERSION=develop
-            VCS_REF=${{ github.sha }}
-          cache-from: type=gha,scope=assistant
-          cache-to: type=gha,mode=max,scope=assistant
-
-      - name: Smoke test du conteneur (assistant) sur main
-        if: ${{ github.ref == 'refs/heads/main' }}
-        run: bash docker/smoke-test.sh open-finance-assistant:ci-test 13001
-
   tag-develop:
     name: Tag Git develop
     needs: docker-test
@@ -142,19 +124,11 @@ jobs:
           git push -f origin refs/tags/develop
 
   publish-develop:
-    name: Publication Docker Hub develop (${{ matrix.variant.target }})
+    name: Publication Docker Hub develop
     needs: tag-develop
     if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        variant:
-          - target: app
-            tag_prefix: ""
-          - target: assistant
-            tag_prefix: "assistant-"
     steps:
       - name: Vérification des secrets Docker Hub
         id: check-secrets
@@ -168,7 +142,7 @@ jobs:
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Secrets DOCKERHUB_USERNAME et DOCKERHUB_TOKEN absents : publication Docker Hub ignorée."
             {
-              echo "### Publication Docker Hub ignorée (${{ matrix.variant.target }})"
+              echo "### Publication Docker Hub ignorée"
               echo "Configurez les secrets \`DOCKERHUB_USERNAME\` et \`DOCKERHUB_TOKEN\` dans **Settings ▸ Secrets and variables ▸ Actions** pour activer le push automatique."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -199,8 +173,8 @@ jobs:
         with:
           images: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}/open-finance
           tags: |
-            type=raw,value=${{ matrix.variant.tag_prefix }}develop
-            type=raw,value=${{ matrix.variant.tag_prefix }}sha-${{ needs.tag-develop.outputs.short_sha }}
+            type=raw,value=develop
+            type=raw,value=sha-${{ needs.tag-develop.outputs.short_sha }}
 
       - name: Build et push multi-arch (amd64 + arm64)
         if: steps.check-secrets.outputs.configured == 'true'
@@ -208,7 +182,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: ${{ matrix.variant.target }}
+          target: app
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -216,8 +190,8 @@ jobs:
           build-args: |
             APP_VERSION=develop
             VCS_REF=${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.variant.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.variant.target }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
           provenance: true
           sbom: true
 
@@ -225,17 +199,16 @@ jobs:
         if: steps.check-secrets.outputs.configured == 'true'
         env:
           DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
-          TAG_PREFIX: ${{ matrix.variant.tag_prefix }}
           SHORT_SHA: ${{ needs.tag-develop.outputs.short_sha }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           {
-            echo "### Image \`${TAG_PREFIX}develop\` publiée : \`${DOCKER_USER}/open-finance\`"
-            echo "- Tags : \`${TAG_PREFIX}develop\`, \`${TAG_PREFIX}sha-${SHORT_SHA}\`"
+            echo "### Image \`develop\` publiée : \`${DOCKER_USER}/open-finance\`"
+            echo "- Tags : \`develop\`, \`sha-${SHORT_SHA}\`"
             echo "- Plateformes : \`linux/amd64\`, \`linux/arm64\`"
             echo "- Digest : \`${DIGEST}\`"
             echo ""
             echo "\`\`\`bash"
-            echo "docker pull ${DOCKER_USER}/open-finance:${TAG_PREFIX}develop"
+            echo "docker pull ${DOCKER_USER}/open-finance:develop"
             echo "\`\`\`"
           } >> "$GITHUB_STEP_SUMMARY"

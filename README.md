@@ -185,17 +185,17 @@ Deux workflows GitHub Actions sont fournis dans `.github/workflows/` :
 - Sur **Pull Request vers `main`** : exécute `typecheck`, `check` (traductions fr/en, textes JSX, architecture, ESLint), `npm test`, l'analyse **SonarQube Cloud** (avec remontée de `coverage/lcov.info` si `SONAR_TOKEN` est configuré), `npm run build`, puis construit l'image Docker et exécute le smoke test réel ([docker/smoke-test.sh](docker/smoke-test.sh)).
 - Sur **push sur `main`** : après réussite complète des tests et du smoke test Docker :
   1. Crée/met à jour le **tag Git `develop`** sur le commit validé ;
-  2. Construit et publie les deux variantes multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`develop`**, **`sha-<court>`**, **`assistant-develop`** et **`assistant-sha-<court>`** (+ SBOM et provenance).
+  2. Construit et publie l'image multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`develop`** et **`sha-<court>`** (+ SBOM et provenance).
 
 ### 2. Release SemVer (`patch` / `minor` / `major`) (`.github/workflows/release.yml`)
 
-Déclenchement manuel depuis l'onglet **Actions ▸ Release & Publication Docker Hub ▸ Run workflow** :
+Déclenchement manuel depuis l'onglet **Actions ▸ Release & Publication Docker Hub ▸ Run workflow** sur `main` :
 
 - Choisissez le niveau de montée de version : **`patch`**, **`minor`** ou **`major`** (option `dry_run` disponible pour simuler sans rien écrire).
 - Le workflow vérifie la qualité, les tests unitaires et les smoke tests Docker avant de :
   1. Incrémenter la version dans `package.json` / `package-lock.json` et créer le tag annoté `vX.Y.Z` ;
-  2. Publier la **GitHub Release `vX.Y.Z`** avec notes de version auto-générées ;
-  3. Construire et publier les variantes multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`X.Y.Z`**, **`X.Y`**, **`X`** *(pour `>= 1.0.0`)*, **`latest`** et leurs équivalents **`assistant-*`**, puis synchroniser la description Docker Hub depuis `README.md`.
+  2. Publier la **GitHub Release `vX.Y.Z`** avec notes de version auto-générées et y joindre les installateurs de bureau Windows, macOS et Linux ([`desktop.yml`](.github/workflows/desktop.yml)) ;
+  3. Construire et publier l'image multi-arch (`amd64` + `arm64`) sur `willdonn/open-finance` avec les tags **`X.Y.Z`**, **`X.Y`**, **`X`** *(pour `>= 1.0.0`)* et **`latest`**, puis synchroniser la description Docker Hub depuis `README.md`.
 
 ### Secrets à configurer sur GitHub
 

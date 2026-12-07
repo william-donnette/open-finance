@@ -11,7 +11,7 @@ NAME="open-finance-smoke-$$"
 
 cleanup() {
 	local code=$?
-	if [ "$code" -ne 0 ]; then
+	if [[ "$code" -ne 0 ]]; then
 		echo "=== Logs du conteneur ${NAME} ==="
 		docker logs "${NAME}" || true
 	fi
@@ -22,7 +22,7 @@ trap cleanup EXIT
 
 echo "→ Vérification utilisateur non-root sur ${IMAGE}…"
 UID_OUT="$(docker run --rm --entrypoint id "${IMAGE}" -u)"
-if [ "${UID_OUT}" = "0" ]; then
+if [[ "${UID_OUT}" = "0" ]]; then
 	echo "✗ L'image ne doit pas tourner en root (UID=${UID_OUT})" >&2
 	exit 1
 fi
@@ -48,7 +48,7 @@ for _ in $(seq 1 45); do
 	sleep 1
 done
 
-if [ "${READY}" -ne 1 ]; then
+if [[ "${READY}" -ne 1 ]]; then
 	echo "✗ Le serveur n'a pas répondu dans les 45 secondes." >&2
 	exit 1
 fi

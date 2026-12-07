@@ -5,7 +5,7 @@ import {computeMonthlyBudget, monthFlowsByRole, monthSavingsFlows, type FlowsByR
 import {summarizeGoalTransactions} from '@core/metrics/goals';
 import {reviewBudget, suggestPlanAdjustments, type BudgetReview, type PlanAdjustment, type ReviewLine} from '@core/metrics/budget-review';
 import {normalizeZero} from '@core/metrics/money';
-import {addMonths, currentMonth, monthRange} from '@core/metrics/months';
+import {addMonths, currentMonth, isMonthKey, monthRange} from '@core/metrics/months';
 import {monthlyBalanceChanges, netWorthEvolution} from '@core/metrics/net-worth';
 import type {Db} from '@server/db/client';
 import {balanceSnapshots, monthlyReports, transactions} from '@server/db/schema';
@@ -460,7 +460,7 @@ const buildReportContent = (db: Db, reportMonth: string, today: DateTime): Repor
 	};
 };
 
-export const reportMonthSchema = z.string().regex(/^\d{4}-\d{2}$/, 'Mois attendu au format AAAA-MM');
+export const reportMonthSchema = z.string().refine(isMonthKey, 'Mois attendu au format AAAA-MM');
 
 /** Rapport d'un mois, toujours disponible : recalculé à chaque lecture avec les données à jour. */
 export const getMonthlyReport = (db: Db, rawMonth: string, today: DateTime = DateTime.now()): MonthlyReportDto => {

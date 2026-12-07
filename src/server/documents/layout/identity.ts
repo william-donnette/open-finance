@@ -83,7 +83,7 @@ export const holderOf = (pages: ReadonlyArray<PdfPage>): string | null => {
 	if (!line) {
 		return null;
 	}
-	const after = /Titulaire[^:|]*[:|]\s*\|?\s*([A-Z][^|]{3,60})/i.exec(line.text)?.[1]?.trim();
+	const after = /Titulaire[^:|]*[:|][ \t|]*([A-Z][^|]{3,60})/i.exec(line.text)?.[1]?.trim();
 	if (after && !/^-+$/.test(after)) {
 		return after;
 	}
@@ -93,10 +93,11 @@ export const holderOf = (pages: ReadonlyArray<PdfPage>): string | null => {
 /** Numéro de compte imprimé (« N° de compte », « Compte : », « Compte n° »), sans espaces. */
 export const accountNumberOf = (text: string): string | null => {
 	const match =
-		/(?:NUMERO DE COMPTE|N° DE COMPTE|COMPTE\s*(?:N°|:)|COMPTE [A-Z-]+ N°|COMPTE-TITRES)\s*\|?\s*(\d[A-Z0-9 ]{4,30}?)(?=\s*(?:\||\n|$|[A-Z]{2,}))/.exec(
+		/(?:NUMERO DE COMPTE|N° DE COMPTE|COMPTE[ \t]*(?:N°|:)|COMPTE [A-Z-]+ N°|COMPTE-TITRES)[ \t|]*(\d[^\n|]{4,35})/.exec(
 			normalize(text)
 		);
-	const number = match?.[1]?.replace(/\s/g, '');
+	const raw = (match?.[1] ?? '').replace(/[A-Z]{2,}.*$/, '');
+	const number = raw.replace(/\s/g, '');
 	return number && /\d{5,}/.test(number) ? number : null;
 };
 
