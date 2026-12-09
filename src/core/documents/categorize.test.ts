@@ -232,6 +232,69 @@ describe('virements du titulaire', () => {
 		expect(joinHolderNames(null, ' Jean Exemple ')).toBe('Jean Exemple');
 		expect(joinHolderNames(null, '')).toBeNull();
 	});
+
+	it('distingue les virements internes BoursoBank des virements vers un tiers et ignore le pied de page légal', () => {
+		const fullHolder = 'Jean Exemple';
+		// Nom coupé sur 2 lignes (émetteur ET destinataire = titulaire)
+		expect(
+			categorizeOperation({
+				label: 'VIR Virement de Monsieur JEAN EX',
+				details: 'EMPLE · EXEMPLE JEAN',
+				amountCents: 5_000,
+				holder: fullHolder,
+				rules: [],
+			}).type
+		).toBe('virement_interne');
+		// Émetteur tronqué + destinataire titulaire
+		expect(
+			categorizeOperation({
+				label: 'VIR Virement de Monsieur JEAN EXEMP',
+				details: 'M EXEMPLE JEAN · Réf : SCT123',
+				amountCents: -6_500,
+				holder: fullHolder,
+				rules: [],
+			}).type
+		).toBe('virement_interne');
+		// Ouverture de compte au nom du titulaire
+		expect(
+			categorizeOperation({
+				label: 'VIR VIREMENT CREATION COMPTE',
+				details: 'M EXEMPLE JEAN · Réf : SCT123',
+				amountCents: -1_000,
+				holder: fullHolder,
+				rules: [],
+			}).type
+		).toBe('virement_interne');
+		// Virement sortant avec nom du titulaire en émetteur mais un tiers en destinataire : reste une dépense
+		expect(
+			categorizeOperation({
+				label: 'VIR Virement de JEAN EXEMPLE',
+				details: 'MLLE LAURA LARSON · Réf : SCT123',
+				amountCents: -7_700,
+				holder: fullHolder,
+				rules: [],
+			}).type
+		).toBe('depense');
+		expect(
+			categorizeOperation({
+				label: 'VIR Virement de JEAN EXEMPLE rembou',
+				details: 'M CLAUDEZ A OU MLLE EXEMPLE · Réf : SCT123',
+				amountCents: -1_300,
+				holder: fullHolder,
+				rules: [],
+			}).type
+		).toBe('depense');
+		// Pied de page « A défaut d'observation… » ignoré : ne déclenche pas Pertes en capital
+		const footerResult = categorizeOperation({
+			label: 'VIR INST VIANDIER VIRGINIE',
+			details: "Virement de Monsieur JEAN EXEMP · A défaut d'observation dans ce délai, nous considérons votre silence comme une approbation tacite des comptes.",
+			amountCents: -5_000,
+			holder: fullHolder,
+			rules: [],
+		});
+		expect(footerResult.type).toBe('depense');
+		expect(footerResult.category).toBeNull();
+	});
 });
 
 describe('isCardPaymentLabel', () => {

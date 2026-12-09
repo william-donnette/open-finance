@@ -83,9 +83,10 @@ export const ensureReferenceData = (db: Db | Tx): void => {
 				.onConflictDoNothing()
 				.run();
 		}
-		for (const category of DEFAULT_CATEGORIES) {
-			tx.insert(categories).values({name: category.name, group: category.group}).onConflictDoNothing().run();
-		}
+		tx.insert(categories)
+			.values(DEFAULT_CATEGORIES.map((category) => ({name: category.name, group: category.group})))
+			.onConflictDoNothing()
+			.run();
 		// Suivi des cours actif dès le départ (identifiants publics seulement) ; désactivable dans les paramètres
 		tx.insert(profile).values({id: 1, marketDataEnabled: true}).onConflictDoNothing().run();
 		// Renomme « Restaurants » en « Restaurants/Bar » si la catégorie existe déjà sous l'ancien nom

@@ -276,8 +276,8 @@ const holderTokens = (holder: string | null): Array<string> =>
  * Le libellé nomme le titulaire : au moins deux mots de son nom, ou un mot entier précédé ou suivi de l'initiale d'un
  * autre (libellés abrégés : « VIR SEPA J DUPONT », « Incoming transfer from M JEAN D »).
  */
-const holderNamed = (tokens: ReadonlyArray<string>, labelText: string): boolean => {
-	const words = labelText.split(' ');
+const holderNamed = (tokens: ReadonlyArray<string>, labelText: string, allowTruncatedEnd = false): boolean => {
+	const words = labelText.split(' ').filter(Boolean);
 	const full = tokens.filter((token) => words.includes(token));
 	if (full.length >= 2) {
 		return true;
@@ -291,7 +291,14 @@ const holderNamed = (tokens: ReadonlyArray<string>, labelText: string): boolean 
 		word?.length === 1 && tokens.some((token) => token !== named && token.startsWith(word));
 	// Avant le nom, « M » est la civilité (« M DUPONT ») : jamais lu comme une initiale
 	const previous = words[index - 1];
-	return isInitialOfOther(words[index + 1]) || (previous !== 'M' && isInitialOfOther(previous));
+	if (isInitialOfOther(words[index + 1]) || (previous !== 'M' && isInitialOfOther(previous))) {
+		return true;
+	}
+	if (allowTruncatedEnd && words.length > 0) {
+		const lastWord = words[words.length - 1]!;
+		return lastWord.length >= 5 && tokens.some((token) => token !== named && token.startsWith(lastWord));
+	}
+	return false;
 };
 
 /** Noms du titulaire réunis (document, profil) : chaque source peut abréger différemment (« M WILLIAM D », « W DUPONT »). */
@@ -303,15 +310,71 @@ export const joinHolderNames = (...names: ReadonlyArray<string | null | undefine
 
 /** Libellé de frais (frais de virement, cotisation…) : une dépense, même s'il cite le titulaire. */
 const FEE_LABEL_RE = /^(?:FRAIS|COTISATION|COMMISSIONS?|AGIOS)\b/;
+/** En-tête de virement BoursoBank où la 1re ligne nomme l'émetteur (« VIR Virement de … ») et la 2e le destinataire. */
+const SENDER_HEADER_RE = /^(?:VIR(?:EMENT)?\s+)?VIREMENT\s+DE\s+/;
+const ACCOUNT_OPENING_TRANSFER_RE = /^VIR(?:EMENT)?\s+(?:VIREMENT\s+)?CREATION\s+COMPTE\b/;
+/** Pied de page légal parfois capturé dans les détails de relevés (« A défaut d'observation… »). */
+const STATEMENT_FOOTER_RE = /\bA DEFAUT D OBSERVATION DANS CE DELAI\b.*|\bBOURSORAMA\s+SA AU CAPITAL\b.*/g;
+
+/** Retire les mentions légales de fin de page pour éviter de déclencher de fausses règles sur `details`. */
+const stripStatementFooter = (text: string): string => text.replace(STATEMENT_FOOTER_RE, ' ').trim();
+
+/**
+ * Recolle un nom du titulaire coupé entre la fin du libellé et le début des détails (« WILLIAM DON » + « NETTE »).
+ */
+const mergeWrappedHolderToken = (
+	labelText: string,
+	detailSegments: ReadonlyArray<string>,
+	tokens: ReadonlyArray<string>
+): {labelText: string; detailSegments: Array<string>} => {
+	const labelWords = labelText.split(' ').filter(Boolean);
+	const firstSegment = detailSegments[0];
+	if (labelWords.length === 0 || !firstSegment) {
+		return {labelText, detailSegments: [...detailSegments]};
+	}
+	const detailWords = firstSegment.split(' ').filter(Boolean);
+	const lastLabelWord = labelWords[labelWords.length - 1]!;
+	const firstDetailWord = detailWords[0];
+	if (!firstDetailWord) {
+		return {labelText, detailSegments: [...detailSegments]};
+	}
+	const joined = `${lastLabelWord}${firstDetailWord}`;
+	if (!tokens.includes(joined)) {
+		return {labelText, detailSegments: [...detailSegments]};
+	}
+	const restFirst = detailWords.slice(1).join(' ');
+	const nextDetails = restFirst ? [restFirst, ...detailSegments.slice(1)] : detailSegments.slice(1);
+	return {
+		labelText: [...labelWords.slice(0, -1), joined].join(' '),
+		detailSegments: nextDetails,
+	};
+};
 
 /**
  * Virement qui nomme le titulaire (« VIR SEPA J DUPONT ») : un mouvement entre ses propres comptes. Il prime sur une
  * règle apprise : une règle qui rangerait ses propres virements en dépense est une erreur de catégorisation.
+ * Gère aussi les libellés « VIR Virement de <titulaire> · <destinataire> » en vérifiant que le destinataire dans
+ * `details` est également le titulaire (sinon c'est un virement sortant vers un tiers).
  */
-export const isHolderTransferLabel = (label: string, holder: string | null): boolean => {
-	const labelText = normalizeLabel(label);
+export const isHolderTransferLabel = (label: string, holder: string | null, details: string | null = null): boolean => {
+	const rawLabel = normalizeLabel(label);
 	const tokens = holderTokens(holder);
-	return tokens.length >= 2 && !FEE_LABEL_RE.test(labelText) && INTERNAL_TRANSFER_RE.test(labelText) && holderNamed(tokens, labelText);
+	if (tokens.length < 2 || FEE_LABEL_RE.test(rawLabel) || !INTERNAL_TRANSFER_RE.test(rawLabel)) {
+		return false;
+	}
+	const rawDetails = (details ?? '')
+		.split(' · ')
+		.map((part) => stripStatementFooter(normalizeLabel(part)))
+		.filter(Boolean);
+	const {labelText, detailSegments} = mergeWrappedHolderToken(rawLabel, rawDetails, tokens);
+	const recipientSegment = detailSegments.find((seg) => !/^(?:REF|LIBELLE)\b/.test(seg));
+	if (SENDER_HEADER_RE.test(labelText)) {
+		return Boolean(recipientSegment) && holderNamed(tokens, labelText, true) && holderNamed(tokens, recipientSegment!);
+	}
+	if (ACCOUNT_OPENING_TRANSFER_RE.test(labelText)) {
+		return Boolean(recipientSegment) && holderNamed(tokens, recipientSegment!);
+	}
+	return holderNamed(tokens, labelText);
 };
 
 const INTERNAL_TRANSFER_RE = /\bVIR\b|\bVIREMENT\b|\bVRT\b|\bTRANSFER\b|\bTRANSFERT\b|\bVERSEMENT\b|\bRETRAIT\b|\bALIMENTATION\b/;
@@ -349,7 +412,7 @@ export const isInternalTransferLabel = ({
 	if (EXPLICIT_INTERNAL_RE.test(fullText)) {
 		return true;
 	}
-	if (isHolderTransferLabel(label, holder)) {
+	if (isHolderTransferLabel(label, holder, details)) {
 		return true;
 	}
 	if (BANK_FEE_RE.test(fullText)) {
@@ -391,7 +454,7 @@ export const isCardPaymentLabel = (label: string): boolean => CARD_PAYMENT_RE.te
 
 /** Indique si le libellé correspond à un rendement (intérêts de livret, dividende, saveback) selon le sens du flux. */
 export const isYieldOperation = (label: string, details: string | null, amountCents: number): boolean => {
-	const text = normalizeLabel(`${label} ${details ?? ''}`);
+	const text = stripStatementFooter(normalizeLabel(`${label} ${details ?? ''}`));
 	const sign = amountCents >= 0 ? 'credit' : 'debit';
 	return YIELD_RULES.some((rule) => rule.pattern.test(text) && (!rule.sign || rule.sign === sign));
 };
@@ -435,11 +498,11 @@ export const categorizeOperation = ({
 	/** Établissements déjà détenus par l'utilisateur (pour reconnaître les virements vers ses autres comptes) */
 	ownInstitutions?: ReadonlyArray<string>;
 }): Categorization => {
-	const text = normalizeLabel(`${label} ${details ?? ''}`);
+	const text = stripStatementFooter(normalizeLabel(`${label} ${details ?? ''}`));
 	// Une règle créée depuis un groupe porte la clé de marchand (sans les mots à chiffres) : « CB 1 ET 1 INTERNET »
 	// donne « CB ET INTERNET », absent du libellé complet mais présent dans sa clé
 	const merchant = merchantKeyOf(label);
-	if (isHolderTransferLabel(label, holder) && !isYieldOperation(label, details, amountCents)) {
+	if (isHolderTransferLabel(label, holder, details) && !isYieldOperation(label, details, amountCents)) {
 		return {type: 'virement_interne', category: null, origin: 'virement_interne'};
 	}
 	const learned = [...rules]

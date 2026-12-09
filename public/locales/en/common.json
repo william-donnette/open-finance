@@ -964,8 +964,9 @@
 		"csvWarnings": "Warnings",
 		"csvFailed": "Import failed",
 		"csvDone": "CSV import finished: {{imported}} rows restored",
-		"holderName": "Your name",
-		"holderNameHint": "As shown on your accounts: transfers to your own accounts (\"VIR SEPA J DUPONT\") are recognised as internal transfers, never as expenses."
+		"holderName": "First and full name",
+		"holderNamePlaceholder": "E.g.: John Doe",
+		"holderNameHint": "First and last name as shown on your accounts: both words are required so transfers to your own accounts (\"VIR SEPA J DOE\") are recognised as internal transfers, never as expenses."
 	},
 	"gains": {
 		"title": "Gains",

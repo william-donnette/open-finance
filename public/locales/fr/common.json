@@ -964,8 +964,9 @@
 		"csvWarnings": "Avertissements",
 		"csvFailed": "Import impossible",
 		"csvDone": "Import CSV terminé : {{imported}} lignes réinsérées",
-		"holderName": "Votre nom",
-		"holderNameHint": "Tels qu'ils figurent sur vos comptes : vos virements vers vos propres comptes (« VIR SEPA J DUPONT ») sont reconnus comme virements internes, jamais comme dépenses."
+		"holderName": "Prénom et nom complet",
+		"holderNamePlaceholder": "Ex. : Jean Dupont",
+		"holderNameHint": "Prénom et nom tels qu'ils figurent sur vos comptes : les deux mots sont nécessaires pour que vos virements (« VIR SEPA J DUPONT ») soient reconnus comme virements internes, jamais comme dépenses."
 	},
 	"gains": {
 		"title": "Gains",

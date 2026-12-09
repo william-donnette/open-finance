@@ -71,12 +71,15 @@ const revisableRows = (
 			}
 			const [label = row.label, ...rest] = row.label.split(' · ');
 			const details = rest.join(' · ') || null;
-			// Une règle apprise ou corrigée après coup l'emporte sur la catégorie posée d'office avant elle
-			if (rules.length && ['depense', 'revenu'].includes(row.type)) {
+			// Une règle apprise ou corrigée après coup (ou une règle standard corrigée) l'emporte sur l'affectation auto précédente
+			if (['depense', 'revenu', 'frais'].includes(row.type)) {
 				const holder = holderOf(holders, row.documentId);
 				const result = categorizeOperation({label, details, amountCents: row.amountCents, holder, rules, ownInstitutions});
 				const current = row.categoryId === null ? null : (categoryNames.get(row.categoryId) ?? null);
-				if ((result.origin === 'regle_apprise' || result.origin === 'regle_standard') && result.category && result.category.name !== current) {
+				if (rules.length && (result.origin === 'regle_apprise' || result.origin === 'regle_standard') && result.category && result.category.name !== current) {
+					return true;
+				}
+				if (row.type === 'frais' && (result.type !== row.type || (result.category?.name ?? null) !== current)) {
 					return true;
 				}
 			}

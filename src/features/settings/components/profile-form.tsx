@@ -56,7 +56,7 @@ const ProfileForm: FunctionComponent<ProfileFormProps> = ({profile}) => {
 			<Row gutter={16}>
 				<Col xs={24} md={12}>
 					<Form.Item name="holderName" label={translate('settings.holderName')} extra={translate('settings.holderNameHint')}>
-						<Input maxLength={120} autoComplete="name" />
+						<Input maxLength={120} autoComplete="name" placeholder={translate('settings.holderNamePlaceholder')} />
 					</Form.Item>
 				</Col>
 			</Row>
