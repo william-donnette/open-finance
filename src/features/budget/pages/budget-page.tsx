@@ -243,12 +243,7 @@ const BudgetPage: FunctionComponent = () => {
 									{SPENDING_GROUPS.map((group) => {
 										const part = data.split[group];
 										const tone = splitGroupTone(group, part.share, part.reference);
-										const zeroCount = data.lines.filter((line) => line.plannedCents === 0 && line.actualCents === 0).length;
-		const displayedLines = showZero
-			? data.lines
-			: data.lines.filter((line) => line.plannedCents !== 0 || line.actualCents !== 0);
-
-		return (
+										return (
 											<div key={group}>
 												<div className="flex justify-between text-sm">
 													<Typography.Text>{translate(`categoryGroups.${group}`)}</Typography.Text>
