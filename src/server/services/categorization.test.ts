@@ -198,10 +198,13 @@ describe('liens automatiques intérêts et dividendes', () => {
 		expect(() => catResource.update!(db, patrimony!.id, {name: 'Autre nom'})).toThrow();
 		const energies = db.select().from(categories).where(eq(categories.name, 'Énergies')).get();
 		const aides = db.select().from(categories).where(eq(categories.name, 'Aides')).get();
+		const animaux = db.select().from(categories).where(eq(categories.name, 'Animaux')).get();
 		expect(energies).toBeDefined();
 		expect(aides).toBeDefined();
+		expect(animaux).toMatchObject({name: 'Animaux', group: 'besoins'});
 		expect(() => removeCategory(db, energies!.id)).toThrow();
 		expect(() => removeCategory(db, aides!.id)).toThrow();
+		expect(() => removeCategory(db, animaux!.id)).toThrow();
 		expect(db.select().from(categories).all().length).toBeGreaterThanOrEqual(PROTECTED_CATEGORIES.length);
 	});
 });

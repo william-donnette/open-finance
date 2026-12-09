@@ -154,6 +154,7 @@ export const PROTECTED_CATEGORIES: ReadonlyArray<{readonly name: string; readonl
 	{name: 'Santé', group: 'besoins'},
 	{name: 'Transports', group: 'besoins'},
 	{name: 'Énergies', group: 'besoins'},
+	{name: 'Animaux', group: 'besoins'},
 	{name: 'Abonnements', group: 'envies'},
 	{name: 'Cadeaux et dons', group: 'envies'},
 	{name: 'Loisirs', group: 'envies'},
