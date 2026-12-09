@@ -2,7 +2,7 @@ import 'server-only';
 import {categorizeOperation, isCardPaymentLabel, joinHolderNames, isInternalTransferLabel, isUsableRulePattern, isYieldOperation, merchantKeyOf, normalizeLabel, type LearnedRule} from '@core/documents/categorize';
 import type {StoredExtraction} from '@server/documents/reader';
 import type {UncategorizedGroupDto} from '@core/interfaces/api';
-import {YIELD_TRANSACTION_TYPES, type CategoryGroup, type TransactionType} from '@core/interfaces/finance';
+import {PATRIMONY_INCOME_CATEGORY, PATRIMONY_INCOME_TYPES, YIELD_TRANSACTION_TYPES, type CategoryGroup, type TransactionType} from '@core/interfaces/finance';
 import {pairInternalTransfers} from '@core/metrics/transfers';
 import type {Db, Tx} from '@server/db/client';
 import {accounts, categories, categoryRules, documents, institutions, profile, transactions} from '@server/db/schema';
@@ -39,6 +39,7 @@ const revisableRows = (
 	rules: ReadonlyArray<LearnedRule> = []
 ): Array<Row> => {
 	const fallback = db.select({id: categories.id}).from(categories).where(eq(categories.name, FALLBACK_INCOME)).get()?.id ?? -1;
+	const patrimonyId = db.select({id: categories.id}).from(categories).where(eq(categories.name, PATRIMONY_INCOME_CATEGORY.name)).get()?.id ?? -1;
 	const categoryNames = new Map(db.select({id: categories.id, name: categories.name}).from(categories).all().map((c) => [c.id, c.name]));
 	return db
 		.select({
@@ -62,6 +63,9 @@ const revisableRows = (
 		)
 		.all()
 		.filter((row) => {
+			if (PATRIMONY_INCOME_TYPES.includes(row.type as TransactionType)) {
+				return row.categoryId !== patrimonyId;
+			}
 			if ((row.categoryId === null || row.categoryId === fallback) && ['depense', 'revenu', 'virement_interne'].includes(row.type)) {
 				return true;
 			}
@@ -170,6 +174,15 @@ export const recategorizeTransactions = (db: Db): {recategorized: number; paired
 		// Virements reconnus seulement par appariement : catégorie à reprendre si leur contrepartie ne s'apparie plus
 		const pairedOnly = new Map<number, {type: TransactionType; categoryId: number | null}>();
 		for (const row of rows) {
+			if (PATRIMONY_INCOME_TYPES.includes(row.type as TransactionType)) {
+				const categoryId = categoryIdOf(PATRIMONY_INCOME_CATEGORY);
+				if (row.categoryId !== categoryId) {
+					tx.update(transactions).set({categoryId}).where(eq(transactions.id, row.id)).run();
+					recategorized++;
+				}
+				current.set(row.id, {type: row.type, categoryId});
+				continue;
+			}
 			const [label = row.label, ...rest] = row.label.split(' · ');
 			const result = categorizeOperation({
 				label,

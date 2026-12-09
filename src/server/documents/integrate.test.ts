@@ -64,7 +64,7 @@ describe('integrateDocument', () => {
 			'a1',
 			statement('2027-01-01', '2027-01-31', 10000, 157550, [
 				['2027-01-15', 150000, 'VIREMENT EMPLOYEUR SALAIRE'],
-				['2027-01-20', -450, 'CB BOULANGERIE DU COIN'],
+				['2027-01-20', -450, 'CB ARTISAN DU COIN'],
 				['2027-01-31', -2000, 'VIR INST Jean Exemple'],
 			])
 		);
@@ -88,7 +88,7 @@ describe('integrateDocument', () => {
 			'b2',
 			statement('2027-02-01', '2027-02-28', 157550, 152550, [
 				['2027-01-31', -2000, 'VIR INST Jean Exemple'],
-				['2027-02-10', -3000, 'CB BOULANGERIE DU COIN'],
+				['2027-02-10', -3000, 'CB ARTISAN DU COIN'],
 			])
 		);
 		const bakery = ensureCategory(db, {name: 'Alimentation', group: 'besoins'});
@@ -100,7 +100,7 @@ describe('integrateDocument', () => {
 			uncategorized: 0,
 		});
 		expect(db.select({pattern: categoryRules.pattern}).from(categoryRules).all()).toEqual([
-			{pattern: 'CB BOULANGERIE DU COIN'},
+			{pattern: 'CB ARTISAN DU COIN'},
 		]);
 
 		deleteDocument(db, february);

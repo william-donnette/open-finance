@@ -1,4 +1,4 @@
-import {BankOutlined, CalendarOutlined, CheckCircleFilled, ClockCircleFilled, EditOutlined, InfoCircleOutlined} from '@ant-design/icons';
+import {BankOutlined, CalendarOutlined, CheckCircleFilled, ClockCircleFilled, EditOutlined, InfoCircleOutlined, TagOutlined} from '@ant-design/icons';
 import {useCurrency} from '@core/hooks/useCurrency';
 import type {GoalPlanDto} from '@core/interfaces/api';
 import type {GoalProgressStatus} from '@core/metrics/goals';
@@ -138,6 +138,13 @@ const GoalCard: FunctionComponent<GoalCardProps> = ({goal, onDeleted, onEdit}) =
 								/>
 							)}
 						</Space>
+					</Descriptions.Item>
+				)}
+				{goal.categoryName && (
+					<Descriptions.Item label={translate('goals.fields.category')}>
+						<Tag icon={<TagOutlined />} className="!m-0">
+							{goal.categoryName}
+						</Tag>
 					</Descriptions.Item>
 				)}
 				<Descriptions.Item label={translate('goals.fields.savingsSource')}>

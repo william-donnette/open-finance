@@ -4,7 +4,7 @@
 		"groups": {
 			"accounting": "Comptabilité",
 			"investment": "Investissement",
-			"profile": "Mon Profil",
+			"profile": "Mes données",
 			"settings": "Paramètres"
 		},
 		"documents": "Mes documents",
@@ -13,7 +13,7 @@
 		"assets": "Biens",
 		"transactions": "Transactions",
 		"patrimony": "Patrimoine",
-		"goals": "Mes objectifs",
+		"goals": "Mes projets",
 		"reports": "Rapports",
 		"dataHealth": "Santé des données",
 		"settings": "Paramètres",
@@ -22,7 +22,8 @@
 		"settingsAssetClasses": "Classes d'actifs",
 		"settingsCategories": "Catégories",
 		"settingsBackup": "Exports / imports et sauvegarde",
-		"profileInfo": "Mes informations",
+		"profileInfo": "Mon profil",
+		"suspiciousTransactions": "Transactions suspectes",
 		"interests": "Gains",
 		"debts": "Crédits",
 		"positions": "Positions"
@@ -158,7 +159,9 @@
 		"mergeTitle": "Fusionner « {{name}} » dans…",
 		"mergeHint": "Ses opérations, règles et budgets passent dans la catégorie choisie, puis elle est supprimée.",
 		"mergeTarget": "Catégorie de destination",
-		"mergeButton": "Fusionner et supprimer"
+		"mergeButton": "Fusionner et supprimer",
+		"protectedBadge": "Système",
+		"protectedHint": "Catégorie système requise par les règles automatiques et calculs : non modifiable et non supprimable."
 	},
 	"recommendations": {
 		"placer_argent_qui_dort": "{{amount}} dorment sur vos comptes courants : placés à {{rate}}, ils rapporteraient environ {{gain}} par an.",
@@ -179,7 +182,7 @@
 		"averageSaving": "{{amount}} épargnés par mois en moyenne",
 		"averageSavingWealth": "Épargne patrimoniale : {{amount}}/mois",
 		"averageSavingProjects": "Épargne projets : {{projects}}/mois",
-		"averageSavingTooltip": "Épargne patrimoniale : variation nette moyenne de votre patrimoine investi (après toutes dépenses). Épargne projets : capacité mensuelle réelle hors dépenses liées à vos objectifs (voyages, cadeaux, achats prévus).",
+		"averageSavingTooltip": "Épargne patrimoniale : variation nette moyenne de votre patrimoine investi (après toutes dépenses). Épargne projets : capacité mensuelle réelle hors dépenses liées à vos projets (voyages, cadeaux, achats prévus).",
 		"emergency": "Épargne de précaution",
 		"emergencyLevels": {
 			"insuffisante": "Insuffisante (cible : {{target}} mois)",
@@ -464,12 +467,33 @@
 		"summaryNet": "Solde net",
 		"expensesByCategory": "Répartition des dépenses par catégorie",
 		"noExpensesPie": "Aucune dépense dans cette sélection.",
+		"breakdownTitle": "Répartition des transactions",
+		"breakdownEmpty": "Aucune transaction dans cette sélection.",
+		"breakdownIncludeTransfers": "Virements",
+		"breakdownCountValue": "{{count}} op.",
+		"breakdownMode": {
+			"breakdown": "Vue globale",
+			"categories": "Catégories"
+		},
+		"breakdownUnit": {
+			"amount": "€",
+			"count": "Nb"
+		},
+		"breakdownLabels": {
+			"depense": "Dépenses courantes",
+			"recurrente": "Récurrentes",
+			"projet": "Projets",
+			"epargne": "Épargne & titres",
+			"revenu": "Revenus",
+			"gain": "Gains",
+			"virement": "Virements internes"
+		},
 		"countLabel_one": "{{count}} transaction",
 		"countLabel_other": "{{count}} transactions",
 		"created": "Transaction ajoutée",
 		"empty": "Aucune transaction pour ces critères.",
 		"allAccounts": "Tous les comptes",
-		"allGoals": "Tous les objectifs",
+		"allGoals": "Tous les projets",
 		"searchPlaceholder": "Rechercher un libellé…",
 		"date": "Date",
 		"account": "Compte",
@@ -477,12 +501,15 @@
 		"labelPlaceholder": "Ex. : Courses supermarché",
 		"category": "Catégorie",
 		"uncategorized": "Sans catégorie",
-		"goal": "Objectif",
-		"noGoal": "Aucun objectif",
-		"linkGoal": "Lier à un objectif",
-		"linkGoalTitle": "Lier cette dépense à un objectif",
-		"goalLinkedTooltip": "Liée à l'objectif « {{goal}} » — cliquer pour modifier",
-		"goalHint": "Rattache cette dépense à un objectif pour suivre son budget réel et l'exclure de l'épargne projets.",
+		"goal": "Projet",
+		"noGoal": "Aucun projet",
+		"linkGoal": "Lier à un projet",
+		"linkGoalTitle": "Lier cette dépense à un projet",
+		"goalLinkedTooltip": "Liée au projet « {{goal}} » — cliquer pour modifier",
+		"goalHint": "Rattache cette dépense à un projet pour suivre son budget réel et l'exclure de l'épargne projets.",
+		"goalCategoryLockedTooltip": "Catégorie imposée par le projet « {{goal}} »",
+		"patrimonyCategoryLockedTooltip": "Catégorie verrouillée : les intérêts et dividendes sont toujours classés en « Revenus du patrimoine ».",
+		"goalCategoryAutoNote": "Les opérations liées à ce projet prennent automatiquement la catégorie « {{category}} ».",
 		"type": "Type",
 		"origin": "Origine",
 		"amount": "Montant",
@@ -504,7 +531,8 @@
 			"vente_titre": "Vente de titre",
 			"frais": "Frais",
 			"versement": "Versement",
-			"retrait": "Retrait"
+			"retrait": "Retrait",
+			"projet": "Projet"
 		},
 		"categoryFor": "Catégorie de « {{label}} »",
 		"manualCategory": "Choisi par vous : jamais recalculé automatiquement",
@@ -512,6 +540,9 @@
 		"countedAs": "Compté comme",
 		"recurring": "Récurrent",
 		"recurringHint": "Prélèvement régulier encore actif (abonnement, assurance, forfait), repéré sur l'historique du même marchand.",
+		"upcomingBadge": "Prévue",
+		"upcomingHint": "Future opération prévue ce mois-ci selon vos prélèvements récurrents ({{cadence}}). Non comptabilisée dans les totaux réalisés.",
+		"upcomingOrigin": "Récurrente prévue",
 		"roles": {
 			"revenu": "Revenu",
 			"gain": "Gain",
@@ -649,18 +680,18 @@
 		}
 	},
 	"goals": {
-		"title": "Objectifs",
+		"title": "Mes projets",
 		"titles": {
-			"list": "Objectifs"
+			"list": "Mes projets"
 		},
-		"createButton": "Nouvel objectif",
+		"createButton": "Nouveau projet",
 		"available": "Épargne mensuelle disponible à répartir : {{amount}}, attribuée par ordre d'échéance.",
-		"availableSplit": "Épargne mensuelle disponible — Projets : {{projects}} · Patrimoine : {{wealth}} (répartie par ordre d'échéance sur les objectifs futurs).",
-		"availableTooltip": "Épargne projets (provisionnée / court terme) : capacité mensuelle en réintégrant les dépenses liées aux objectifs (voyages, cadeaux, achats prévus). Épargne patrimoniale (long terme) : croissance nette mensuelle réelle de votre patrimoine investi.",
+		"availableSplit": "Épargne mensuelle disponible — Projets : {{projects}} · Patrimoine : {{wealth}} (répartie par ordre d'échéance sur les projets futurs).",
+		"availableTooltip": "Épargne projets (provisionnée / court terme) : capacité mensuelle en réintégrant les dépenses liées aux projets (voyages, cadeaux, achats prévus). Épargne patrimoniale (long terme) : croissance nette mensuelle réelle de votre patrimoine investi.",
 		"showPast_one": "Afficher {{count}} échéance passée",
 		"showPast_other": "Afficher {{count}} échéances passées",
-		"emptyActive": "Aucun objectif à venir : cochez la case ci-dessus pour afficher les échéances passées.",
-		"empty": "Aucun objectif. Créez-en un pour suivre votre avancement automatiquement.",
+		"emptyActive": "Aucun projet à venir : cochez la case ci-dessus pour afficher les échéances passées.",
+		"empty": "Aucun projet. Créez-en un pour suivre votre avancement automatiquement.",
 		"deadline": "pour {{date}}",
 		"target": "Cible",
 		"capitalVsTarget": "Capital (actuel / cible)",
@@ -687,7 +718,7 @@
 			"patrimoine": "Épargne patrimoniale (long terme)"
 		},
 		"savingsSourceHints": {
-			"projets": "Capacité mensuelle hors dépenses liées aux objectifs (sinking fund : voyages, cadeaux, achats prévus).",
+			"projets": "Capacité mensuelle hors dépenses liées aux projets (sinking fund : voyages, cadeaux, achats prévus).",
 			"patrimoine": "Croissance nette mensuelle réelle du patrimoine investi (apport immobilier, retraite, indépendance financière)."
 		},
 		"types": {
@@ -717,27 +748,30 @@
 			"targetRequired": "Montant cible obligatoire (sauf retraite)",
 			"targetDate": "Échéance",
 			"allocated": "Déjà mis de côté",
-			"allocatedHint": "Somme déjà réservée à cet objectif.",
+			"allocatedHint": "Somme déjà réservée à ce projet.",
 			"linkedAccounts": "Comptes rattachés",
 			"manualAllocated": "Montant manuel supplémentaire",
 			"assumedReturn": "Rendement supposé",
-			"assumedReturnHint": "Rendement annuel net attendu du placement de cet objectif.",
+			"assumedReturnHint": "Rendement annuel net attendu du placement de ce projet.",
 			"savingsSource": "Type d'épargne utilisé",
+			"category": "Catégorie des dépenses",
 			"description": "Notes"
 		},
 		"form": {
-			"createTitle": "Nouvel objectif",
-			"editTitle": "Modifier l'objectif",
-			"created": "Objectif créé",
-			"updated": "Objectif mis à jour",
+			"createTitle": "Nouveau projet",
+			"editTitle": "Modifier le projet",
+			"created": "Projet créé",
+			"updated": "Projet mis à jour",
 			"namePlaceholder": "Ex. : Apport immobilier, Voiture, Retraite…",
 			"retirementTargetHint": "Facultatif pour la retraite : le nombre d'indépendance financière est utilisé par défaut.",
 			"linkedAccountsHint": "Le solde actuel des comptes sélectionnés est automatiquement compté dans l'avancement.",
 			"linkedAccountsPlaceholder": "Sélectionner un ou plusieurs comptes (livrets, épargne…)",
+			"categoryPlaceholder": "Aucune catégorie imposée",
+			"categoryHint": "Si une catégorie est choisie, toutes les transactions liées à ce projet prennent automatiquement cette catégorie et ne sont plus modifiables.",
 			"totalPreview": "Total pris en compte : {{amount}}",
-			"descriptionPlaceholder": "Précisions ou conditions de cet objectif (optionnel)",
-			"savingsSourceHint": "Épargne projets : capacité mensuelle hors dépenses d'objectifs (voyages, cadeaux…). Épargne patrimoniale : variation nette réelle de votre patrimoine.",
-			"linkedAccountsAutoNote": "À chaque nouveau relevé ou mise à jour de solde, l'avancement de cet objectif s'actualise tout seul."
+			"descriptionPlaceholder": "Précisions ou conditions de ce projet (optionnel)",
+			"savingsSourceHint": "Épargne projets : capacité mensuelle hors dépenses de projets (voyages, cadeaux…). Épargne patrimoniale : variation nette réelle de votre patrimoine.",
+			"linkedAccountsAutoNote": "À chaque nouveau relevé ou mise à jour de solde, l'avancement de ce projet s'actualise tout seul."
 		}
 	},
 	"reports": {
@@ -751,9 +785,10 @@
 		"income": "Revenus",
 		"inflows": "Entrées",
 		"outflows": "Sorties",
+		"netFlow": "Solde (entrées / sorties)",
 		"savingsNet": "Épargné",
 		"balanceChange": "Variation sur le mois",
-		"reachedGoals": "Objectifs atteints",
+		"reachedGoals": "Projets atteints",
 		"reachedGoalTooltip": "Dépensé : {{spent}} · Cible : {{target}}",
 		"latestMonth": "{{month}}",
 		"inProgress": "En cours",
@@ -850,7 +885,7 @@
 				"releves_manquants": "Mois sans relevé : {{months}}",
 				"aucun_releve": "Déposez au moins le dernier relevé pour suivre ce compte",
 				"pret": "Offre de prêt ou tableau d'amortissement : capital restant dû, taux et mensualité vérifiés",
-				"fiche_paie": "Confirme votre revenu net mensuel, base du taux d'épargne et des objectifs",
+				"fiche_paie": "Confirme votre revenu net mensuel, base du taux d'épargne et des projets",
 				"avis_impot": "Revenu fiscal de référence, impôt payé et taux de prélèvement pour fiabiliser les calculs ({{year}})",
 				"bilan_annuel": "Plus-values, dividendes et intérêts de l'année {{year}} pour mesurer vos rendements réels",
 				"releves_epargne_titres": "Seuls vos comptes courants sont documentés : ajoutez les relevés de livrets, assurance vie, PEA ou compte-titres"
@@ -912,7 +947,7 @@
 		"csvDescription": "Téléchargez l'intégralité de vos données dans un CSV lisible (UTF-8, séparateur « ; », montants en euros, sections nommées) et réimportez-le à tout moment pour tout restaurer.",
 		"csvExportButton": "Exporter tout en CSV",
 		"csvDrop": "Déposez un export CSV Open Finance (.csv)",
-		"csvDropHint": "Réinsère toutes les sections (profil, comptes, soldes, transactions, budgets, objectifs, alertes, rapports…). Aperçu sans écriture avant confirmation.",
+		"csvDropHint": "Réinsère toutes les sections (profil, comptes, soldes, transactions, budgets, projets, alertes, rapports…). Aperçu sans écriture avant confirmation.",
 		"csvModes": {
 			"merge": "Fusionner (sans supprimer)",
 			"replace": "Remplacer toute la base"
@@ -1143,7 +1178,7 @@
 	},
 	"proposals": {
 		"kinds": {
-			"creer_objectif": "Nouvel objectif proposé",
+			"creer_objectif": "Nouveau projet proposé",
 			"modifier_objectif": "Modification proposée",
 			"profil": "Profil et paramètres proposés"
 		},
@@ -1158,7 +1193,7 @@
 		"accepted": "Proposition acceptée et appliquée",
 		"refused": "Proposition refusée",
 		"failed": "La décision n'a pas pu être enregistrée",
-		"pendingGoals": "Propositions d'objectifs reçues (MCP)",
+		"pendingGoals": "Propositions de projets reçues (MCP)",
 		"pendingProfile": "Propositions de profil reçues (MCP)"
 	},
 	"market": {
@@ -1322,5 +1357,45 @@
 		"marketDisabled": "Sans le suivi des cours (Paramètres → Cours et devises), une position n'est valorisée qu'aux dates de ses relevés.",
 		"empty": "Aucune position à cette date.",
 		"hint": "Prix de revient : celui du relevé, sinon reconstitué depuis les ordres de vos relevés d'espèces (coût moyen pondéré). Valeur : relevé du jour, sinon quantité × cours de clôture converti en euros au taux du jour. La plus-value réalisée cumule les ventes jusqu'à cette date. L'historique des cours se complète à chaque actualisation."
+	},
+	"suspiciousTransactions": {
+		"title": "Transactions suspectes à vérifier",
+		"subtitle": "Anomalies détectées automatiquement (doublons probables, montants inhabituels, frais, virements non appariés) et opérations que vous signalez.",
+		"flagButton": "Signaler une transaction",
+		"openTransactions": "Voir les transactions",
+		"pendingKpi": "À vérifier",
+		"amountKpi": "Montant concerné",
+		"duplicatesKpi": "Doublons probables",
+		"verifiedKpi": "Vérifiées",
+		"filterPending": "À vérifier ({{count}})",
+		"filterVerified": "Vérifiées ({{count}})",
+		"filterAll": "Toutes ({{count}})",
+		"searchPlaceholder": "Filtrer par libellé, compte ou motif…",
+		"reasonCol": "Motif à vérifier",
+		"verifiedBadge": "Vérifiée",
+		"reasons": {
+			"doublon": "Doublon probable",
+			"montant_inhabituel": "Montant inhabituel",
+			"frais_eleves": "Frais bancaires",
+			"virement_non_apparie": "Virement à vérifier",
+			"date_future": "Date future",
+			"signalement_manuel": "Signalement manuel"
+		},
+		"verifyAction": "Vérifiée (OK)",
+		"verifyHint": "Marque cette opération comme légitime (et la sort de quarantaine si besoin).",
+		"transferAction": "Virement interne",
+		"transferHint": "Reclasse en virement interne hors budget.",
+		"reopenAction": "Rouvrir",
+		"deleteConfirm": "Supprimer définitivement cette transaction ?",
+		"actionDone": "Mise à jour enregistrée",
+		"modalTitle": "Signaler une transaction à vérifier",
+		"selectLabel": "Transaction",
+		"selectPlaceholder": "Choisir une transaction (date, compte, libellé, montant)…",
+		"selectRequired": "Sélectionnez une transaction à signaler.",
+		"noteLabel": "Motif ou note (optionnel)",
+		"notePlaceholder": "Ex. : Prélèvement inconnu à contester, montant à vérifier sur facture…",
+		"flagSaved": "Transaction signalée pour vérification",
+		"emptyPending": "Aucune transaction suspecte à vérifier.",
+		"emptyAll": "Aucune transaction suspecte ou signalée."
 	}
 }

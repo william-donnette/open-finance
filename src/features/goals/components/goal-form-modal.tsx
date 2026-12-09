@@ -2,9 +2,9 @@
 
 import {useCurrency} from '@core/hooks/useCurrency';
 import type {GoalAccountOptionDto, GoalPlanDto} from '@core/interfaces/api';
-import {GOAL_SAVINGS_SOURCES, GOAL_TYPES, type GoalSavingsSource, type GoalType} from '@core/interfaces/finance';
+import {CATEGORY_GROUPS, GOAL_SAVINGS_SOURCES, GOAL_TYPES, type GoalSavingsSource, type GoalType} from '@core/interfaces/finance';
 import {toCents} from '@core/metrics/money';
-import {useCreate, useTranslate, useUpdate} from '@refinedev/core';
+import {useCreate, useList, useTranslate, useUpdate} from '@refinedev/core';
 import {Col, DatePicker, Form, Input, InputNumber, Modal, Row, Select, Typography} from 'antd';
 import dayjs, {type Dayjs} from 'dayjs';
 import {useEffect, type FunctionComponent} from 'react';
@@ -28,7 +28,14 @@ interface GoalFormValues {
 	manualAllocatedEuros: number;
 	assumedReturnPct: number;
 	savingsSource: GoalSavingsSource;
+	categoryId: number | null;
 	description: string;
+}
+
+interface SimpleCategory {
+	readonly id: number;
+	readonly name: string;
+	readonly group: string;
 }
 
 /**
@@ -41,6 +48,13 @@ const GoalFormModal: FunctionComponent<GoalFormModalProps> = ({open, goal, accou
 	const [form] = Form.useForm<GoalFormValues>();
 	const {mutate: createGoal, mutation: createMutation} = useCreate();
 	const {mutate: updateGoal, mutation: updateMutation} = useUpdate();
+	const categoriesQuery = useList<SimpleCategory>({resource: 'categories', pagination: {mode: 'off'}});
+	const categorySelectOptions = CATEGORY_GROUPS.map((group) => ({
+		label: translate(`categoryGroups.${group}`),
+		options: (categoriesQuery.result.data ?? [])
+			.filter((cat) => cat.group === group)
+			.map((cat) => ({value: cat.id, label: cat.name})),
+	})).filter((group) => group.options.length > 0);
 
 	const watchedType = Form.useWatch('type', form);
 	const watchedAccountIds = Form.useWatch('accountIds', form) ?? [];
@@ -60,6 +74,7 @@ const GoalFormModal: FunctionComponent<GoalFormModalProps> = ({open, goal, accou
 				manualAllocatedEuros: goal.manualAllocatedCents / 100,
 				assumedReturnPct: Math.round(goal.assumedReturn * 1000) / 10,
 				savingsSource: goal.savingsSource,
+				categoryId: goal.categoryId ?? null,
 				description: goal.description ?? '',
 			});
 		} else {
@@ -72,6 +87,7 @@ const GoalFormModal: FunctionComponent<GoalFormModalProps> = ({open, goal, accou
 				manualAllocatedEuros: 0,
 				assumedReturnPct: 2,
 				savingsSource: 'projets',
+				categoryId: null,
 				description: '',
 			});
 		}
@@ -94,6 +110,7 @@ const GoalFormModal: FunctionComponent<GoalFormModalProps> = ({open, goal, accou
 			allocatedCents: toCents(Math.max(0, values.manualAllocatedEuros ?? 0)),
 			assumedReturn: Math.round((values.assumedReturnPct ?? 0) * 100) / 10_000,
 			savingsSource: values.savingsSource,
+			categoryId: values.categoryId ?? null,
 			description: values.description.trim() || null,
 		};
 		const onSuccess = (): void => {
@@ -179,6 +196,20 @@ const GoalFormModal: FunctionComponent<GoalFormModalProps> = ({open, goal, accou
 							value: source,
 							label: translate(`goals.savingsSources.${source}`),
 						}))}
+					/>
+				</Form.Item>
+
+				<Form.Item
+					name="categoryId"
+					label={translate('goals.fields.category')}
+					extra={translate('goals.form.categoryHint')}
+				>
+					<Select
+						allowClear
+						showSearch
+						optionFilterProp="label"
+						placeholder={translate('goals.form.categoryPlaceholder')}
+						options={categorySelectOptions}
 					/>
 				</Form.Item>
 

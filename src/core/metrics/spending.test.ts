@@ -6,6 +6,7 @@ import {
 	seasonalOutlook,
 	suggestBudget,
 	UNCATEGORIZED,
+	upcomingMonthRecurring,
 	type SpendingTransaction,
 } from './spending';
 
@@ -167,6 +168,13 @@ describe('detectRecurring', () => {
 		// 13,49 € → 14,99 € : +11,1 %
 		expect(charges[1]?.changeRatio).toBeCloseTo(150 / 1349, 6);
 		expect(charges[0]?.changeRatio).toBeCloseTo(0.05, 6);
+
+		// Échéances du mois en cours uniquement : Netflix prévue le 13/12, Macif (mars 2027) exclue
+		expect(upcomingMonthRecurring(charges, '2026-12-08').map((u) => [u.charge.key, u.date, u.amountCents])).toEqual([
+			['NETFLIX', '2026-12-13', -1499],
+		]);
+		// Passée le 14/12 → plus à venir
+		expect(upcomingMonthRecurring(charges, '2026-12-14')).toEqual([]);
 	});
 });
 

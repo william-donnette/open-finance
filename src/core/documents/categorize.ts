@@ -1,4 +1,4 @@
-import type {CategoryGroup, TransactionType} from '@core/interfaces/finance';
+import {PATRIMONY_INCOME_CATEGORY, PATRIMONY_INCOME_TYPES, type CategoryGroup, type TransactionType} from '@core/interfaces/finance';
 
 export interface CategoryTarget {
 	readonly name: string;
@@ -189,8 +189,22 @@ const STANDARD_RULES: ReadonlyArray<{
 		sign: 'debit',
 	},
 	{
+		// Frais et incidents bancaires (avant les transports : « Total Incidents Fonctionnement » n'est pas une station Total)
+		pattern: /\bINCIDENTS? (?:DE )?FONCTIONNEMENT\b|\bCOMMISSIONS? D INTERVENTION\b|\bFRAIS (?:DE )?(?:TENUE|INCIDENT|REJET)|\bAGIOS\b/,
+		type: 'depense',
+		category: {name: 'Charges et factures', group: 'besoins'},
+		sign: 'debit',
+	},
+	{
 		pattern:
-			/\bCARREFOUR\b|\bLECLERC\b|\bAUCHAN\b|\bINTERMARCHE\b|\bLIDL\b|\bALDI\b|\bMONOPRIX\b|\bFRANPRIX\b|\bCASINO\b|\bSUPER U\b|\bBIOCOOP\b|\bPICARD\b/,
+			/\bSTATION LECLERC\b|\bAUCHAN CARBURANT\b|\bSNCF\b|\bTOTAL(?:ENERGIES)?\b(?! (?:DIRECT ENERGIE|INCIDENTS?|DES|FRAIS|COMMISSIONS?)\b)|\bESSO\b|\bBP\b|\bSHELL\b|\bPEAGE\b|\bVINCI\b|\bAPRR\b|\bUBER\b(?! ?EATS\b)|\bTAM\b|\bRATP\b|\bNAVIGO\b|\bBLABLACAR\b/,
+		type: 'depense',
+		category: {name: 'Transports', group: 'besoins'},
+		sign: 'debit',
+	},
+	{
+		pattern:
+			/\bCARREFOUR\b(?! BANQUE\b)|\bLECLERC\b|\bAUCHAN\b|\bINTERMARCHE\b|\bLIDL\b|\bALDI\b|\bMONOPRIX\b|\bFRANPRIX\b|\bCASINO\b|\bSUPER U\b|\bHYPER U\b|\bMARCHE U\b|\bGEANT\b|\bGRAND FRAIS\b|\bNATURALIA\b|\bBIOCOOP\b|\bPICARD\b|\bBOULANGERI|\bMARIE BLACHERE\b|\bBOUCHERIE\b|\bCHARCUTERIE\b|\bPATISSERIE\b|\bFROMAGERIE\b|\bPOISSONNERIE\b|\bPRIMEURS?\b|\bEPICERIE\b|\bFOURNIL\b|\bROTISSERIE\b|\bVIVAL\b|\bNETTO\b|\bMERCADONA\b|\bALCAMPO\b/,
 		type: 'depense',
 		category: {name: 'Alimentation', group: 'besoins'},
 		sign: 'debit',
@@ -200,20 +214,6 @@ const STANDARD_RULES: ReadonlyArray<{
 		pattern: /\bDEFAUT\b|\bPERTE SUR PRET\b|\bPERTE EN CAPITAL\b|\bWRITE ?OFF\b/,
 		type: 'frais',
 		category: {name: 'Pertes en capital', group: 'epargne'},
-		sign: 'debit',
-	},
-	{
-		// Frais et incidents bancaires (avant les transports : « Total Incidents Fonctionnement » n'est pas une station Total)
-		pattern: /\bINCIDENTS? (?:DE )?FONCTIONNEMENT\b|\bCOMMISSIONS? D INTERVENTION\b|\bFRAIS (?:DE )?(?:TENUE|INCIDENT|REJET)|\bAGIOS\b/,
-		type: 'depense',
-		category: {name: 'Charges et factures', group: 'besoins'},
-		sign: 'debit',
-	},
-	{
-		pattern:
-			/\bSNCF\b|\bTOTAL(?:ENERGIES)?\b(?! (?:DIRECT ENERGIE|INCIDENTS?|DES|FRAIS|COMMISSIONS?)\b)|\bESSO\b|\bBP\b|\bSHELL\b|\bPEAGE\b|\bVINCI\b|\bAPRR\b|\bUBER\b|\bTAM\b|\bRATP\b|\bNAVIGO\b|\bBLABLACAR\b/,
-		type: 'depense',
-		category: {name: 'Transports', group: 'besoins'},
 		sign: 'debit',
 	},
 	{
@@ -237,9 +237,9 @@ const STANDARD_RULES: ReadonlyArray<{
 	},
 	{
 		pattern:
-			/\bRESTAU|\bMCDONALD|\bBURGER KING\b|\bUBER EATS\b|\bDELIVEROO\b|\bKFC\b|\bSUSHI\b|\bPIZZ/,
+			/\bRESTAU|\bBRASSERIE\b|\bBISTROT\b|\bAUBERGE\b|\bTAVERNE?\b|\bPUB\b|\bBAR\b|\bBREWPUB\b|\bGUINGUETTE\b|\bCAFES?\b|\bCAFFE\b|\bGLACIER\b|\bGELATO\b|\bMCDONALD|\bMAC ?DONALD|\bMC ?DO\b|\bBURGER|\bBK\b|\bUBER ?EATS\b|\bDELIVEROO\b|\bKFC\b|\bSUSHI\b|\bPIZZ|\bWOK\b|\bRAMEN\b|\bTACOS\b|\bKEBAB\b|\bSTARBUCKS\b|\bLES GRANDS BUFFETS?\b|\bBUFFALO\b|\b3 BRASSEURS\b|\bNINKASI\b|\bLES BERTHOM\b|\bOCAROLANS\b/,
 		type: 'depense',
-		category: {name: 'Restaurants', group: 'envies'},
+		category: {name: 'Restaurants/Bar', group: 'envies'},
 		sign: 'debit',
 	},
 	{
@@ -449,9 +449,12 @@ export const categorizeOperation = ({
 			return isUsableRulePattern(pattern) && (text.includes(pattern) || merchant.includes(pattern));
 		});
 	if (learned) {
+		const type = learned.type ?? (amountCents >= 0 ? 'revenu' : 'depense');
 		return {
-			type: learned.type ?? (amountCents >= 0 ? 'revenu' : 'depense'),
-			category: learned.category,
+			type,
+			category:
+				learned.category ??
+				(PATRIMONY_INCOME_TYPES.includes(type) ? PATRIMONY_INCOME_CATEGORY : null),
 			origin: 'regle_apprise',
 		};
 	}

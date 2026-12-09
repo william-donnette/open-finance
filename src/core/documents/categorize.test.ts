@@ -59,6 +59,13 @@ describe('categorizeOperation', () => {
 			categorizeOperation({...base, label: 'VIR INST SAMUEL P', amountCents: 1900}).category
 				?.name
 		).toBe('Autres revenus');
+		expect(categorizeOperation({...base, label: 'CB BOULANGERIE DU COIN', amountCents: -540}).category?.name).toBe('Alimentation');
+		expect(categorizeOperation({...base, label: 'CB BOUCHERIE CENTRALE', amountCents: -2300}).category?.name).toBe('Alimentation');
+		expect(categorizeOperation({...base, label: 'CB STATION LECLERC', amountCents: -6000}).category?.name).toBe('Transports');
+		expect(categorizeOperation({...base, label: 'PRLV SEPA CARREFOUR BANQUE', amountCents: -11800}).category).toBeNull();
+		expect(categorizeOperation({...base, label: 'CB OCAROLANS IRISH PUB', amountCents: -1400}).category?.name).toBe('Restaurants/Bar');
+		expect(categorizeOperation({...base, label: 'CB BELLE DE MAI BAR', amountCents: -900}).category?.name).toBe('Restaurants/Bar');
+		expect(categorizeOperation({...base, label: 'CB UBER EATS', amountCents: -2200}).category?.name).toBe('Restaurants/Bar');
 	});
 
 	it('donne priorité à la règle apprise la plus précise', () => {

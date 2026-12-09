@@ -306,7 +306,7 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 		},
 		{
 			name: 'objectifs',
-			headers: ['nom', 'type', 'description', 'cible_eur', 'date_cible', 'alloue_eur', 'comptes_cles', 'priorite', 'rendement_hypothese', 'statut', 'cree_le', 'mis_a_jour_le'],
+			headers: ['nom', 'type', 'description', 'cible_eur', 'date_cible', 'alloue_eur', 'comptes_cles', 'categorie', 'priorite', 'rendement_hypothese', 'statut', 'cree_le', 'mis_a_jour_le'],
 			rows: goalRows.map((r) => [
 				r.name,
 				r.type,
@@ -315,6 +315,7 @@ export const exportAllToCsv = (db: Db): {csv: string; sections: Record<string, n
 				r.targetDate,
 				fmtEur(r.allocatedCents),
 				(r.accountIds ?? []).map((id) => accById.get(id)?.key).filter(Boolean).join('|'),
+				r.categoryId ? (catById.get(r.categoryId)?.name ?? '') : '',
 				r.priority,
 				r.assumedReturn,
 				r.status,
@@ -867,6 +868,7 @@ export const importAllFromCsv = (
 					.split('|')
 					.map((key) => accountIdByKey.get(key.trim()))
 					.filter((id): id is number => id !== undefined);
+				const categoryId = row.categorie ? ensureCat(row.categorie) : null;
 				const values = {
 					name: row.nom,
 					type: row.type || 'autre',
@@ -875,6 +877,7 @@ export const importAllFromCsv = (
 					targetDate: row.date_cible,
 					allocatedCents: parseEur(row.alloue_eur) ?? 0,
 					accountIds,
+					categoryId,
 					priority: parseIntOrNull(row.priorite) ?? 3,
 					assumedReturn: parseNum(row.rendement_hypothese) ?? 0,
 					status: row.statut || 'actif',

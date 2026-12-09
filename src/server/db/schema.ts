@@ -230,6 +230,8 @@ export const goals = sqliteTable('goals', {
 	id: integer('id').primaryKey({autoIncrement: true}),
 	name: text('name').notNull(),
 	type: text('type').notNull(),
+	/** Catégorie budgétaire appliquée automatiquement (et verrouillée) à toute opération rattachée à ce projet */
+	categoryId: integer('category_id').references(() => categories.id, {onDelete: 'set null'}),
 	description: text('description'),
 	/** `null` pour une retraite sans montant : la cible devient le nombre FI */
 	targetCents: integer('target_cents'),

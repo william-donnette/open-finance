@@ -1,5 +1,19 @@
 import 'server-only';
-import {ALERT_STATUSES, ASSET_CLASS_CODES, AVERAGE_WINDOWS, CATEGORY_GROUPS, DOCUMENT_TYPES, ENVELOPES, SOURCE_RANK, TRANSACTION_TYPES} from '@core/interfaces/finance';
+import {
+	ALERT_STATUSES,
+	ASSET_CLASS_CODES,
+	AVERAGE_WINDOWS,
+	CATEGORY_GROUPS,
+	DOCUMENT_TYPES,
+	ENVELOPES,
+	GOAL_LINKABLE_TRANSACTION_TYPES,
+	isProtectedCategoryName,
+	PATRIMONY_INCOME_CATEGORY,
+	PATRIMONY_INCOME_TYPES,
+	SOURCE_RANK,
+	TRANSACTION_TYPES,
+	type TransactionType,
+} from '@core/interfaces/finance';
 import {isMonthKey} from '@core/metrics/months';
 import {
 	accounts,
@@ -17,10 +31,11 @@ import {
 	plannedExpenses,
 	transactions,
 } from '@server/db/schema';
-import {assetClassIdOf, emptyReport, ensureInstitution, ensureReferenceData, sourceIdOf, upsertBalance} from '@server/importers/writer';
+import {BadRequestError} from '@server/http/responses';
+import {assetClassIdOf, autoCategoryIdForType, emptyReport, ensureCategory, ensureInstitution, ensureReferenceData, sourceIdOf, upsertBalance} from '@server/importers/writer';
 import {deleteDocument} from '@server/documents/store';
 import {deleteMonthlyReport} from '@server/reports/storage';
-import {createGoal, deleteGoal, updateGoal} from '@server/services/goals-write';
+import {categoryIdForGoal, createGoal, deleteGoal, updateGoal} from '@server/services/goals-write';
 import {eq} from 'drizzle-orm';
 import {z} from 'zod';
 import type {CrudResource} from './crud';
@@ -177,8 +192,26 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 	categories: {
 		table: categories,
 		create: (db, body) => db.insert(categories).values(categoryInput.parse(body)).returning().get(),
-		update: (db, id, body) => db.update(categories).set(categoryInput.partial().parse(body)).where(eq(categories.id, id)).returning().get(),
-		remove: true,
+		update: (db, id, body) => {
+			const input = categoryInput.partial().parse(body);
+			const existing = db.select().from(categories).where(eq(categories.id, id)).get();
+			if (
+				existing &&
+				isProtectedCategoryName(existing.name) &&
+				((input.name !== undefined && input.name !== existing.name) ||
+					(input.group !== undefined && input.group !== existing.group))
+			) {
+				throw new BadRequestError('Cette catégorie système ne peut pas être modifiée.');
+			}
+			return db.update(categories).set(input).where(eq(categories.id, id)).returning().get();
+		},
+		remove: (db, id) => {
+			const existing = db.select().from(categories).where(eq(categories.id, id)).get();
+			if (existing && isProtectedCategoryName(existing.name)) {
+				throw new BadRequestError('Cette catégorie système ne peut pas être supprimée.');
+			}
+			db.delete(categories).where(eq(categories.id, id)).run();
+		},
 	},
 	'budget-plans': {
 		table: budgetPlans,
@@ -226,8 +259,16 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 		table: transactions,
 		create: (db, body) => {
 			const input = transactionCreate.parse(body);
-			if (input.goalId != null && !['depense', 'frais'].includes(input.type)) {
+			if (input.goalId != null && !GOAL_LINKABLE_TRANSACTION_TYPES.includes(input.type)) {
 				throw new Error('Seules les dépenses peuvent être liées à un objectif');
+			}
+			const goalCategoryId = categoryIdForGoal(db, input.goalId);
+			const resolvedType = input.goalId != null ? 'projet' : input.type;
+			const patrimonyCategoryId = PATRIMONY_INCOME_TYPES.includes(resolvedType)
+				? ensureCategory(db, PATRIMONY_INCOME_CATEGORY)
+				: null;
+			if (patrimonyCategoryId !== null && input.categoryId !== undefined && input.categoryId !== null && input.categoryId !== patrimonyCategoryId) {
+				throw new BadRequestError('La catégorie d’un intérêt ou d’un dividende est obligatoirement « Revenus du patrimoine ».');
 			}
 			return db
 				.insert(transactions)
@@ -236,9 +277,9 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 					date: input.date,
 					amountCents: input.amountCents,
 					label: input.label,
-					categoryId: input.categoryId ?? null,
+					categoryId: patrimonyCategoryId ?? goalCategoryId ?? autoCategoryIdForType(db, resolvedType, input.categoryId ?? null) ?? null,
 					goalId: input.goalId ?? null,
-					type: input.type,
+					type: resolvedType,
 					categoryOrigin: 'utilisateur',
 					source: 'saisie',
 					sourceRank: SOURCE_RANK.saisie,
@@ -249,12 +290,47 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 		},
 		update: (db, id, body) => {
 			const input = transactionUpdate.parse(body);
-			const existing = db.select({type: transactions.type}).from(transactions).where(eq(transactions.id, id)).get();
-			const effectiveType = input.type ?? existing?.type;
-			if (input.goalId != null && effectiveType && !['depense', 'frais'].includes(effectiveType)) {
+			const existing = db
+				.select({type: transactions.type, goalId: transactions.goalId})
+				.from(transactions)
+				.where(eq(transactions.id, id))
+				.get();
+			const effectiveType = (input.type ?? existing?.type) as TransactionType | undefined;
+			if (input.goalId != null && effectiveType && !GOAL_LINKABLE_TRANSACTION_TYPES.includes(effectiveType)) {
 				throw new Error('Seules les dépenses peuvent être liées à un objectif');
 			}
-			const clearGoal = input.type !== undefined && !['depense', 'frais'].includes(input.type) && input.goalId === undefined;
+			const clearGoal = input.type !== undefined && input.type !== 'projet' && input.goalId === undefined;
+			const effectiveGoalId = clearGoal ? null : input.goalId !== undefined ? input.goalId : (existing?.goalId ?? null);
+			const lockedCategoryId = categoryIdForGoal(db, effectiveGoalId);
+			if (lockedCategoryId !== null && input.categoryId !== undefined && input.categoryId !== lockedCategoryId) {
+				throw new BadRequestError('La catégorie d’une transaction liée à un projet ayant sa propre catégorie ne peut pas être modifiée.');
+			}
+			const resolvedType =
+				effectiveGoalId !== null
+					? 'projet'
+					: input.goalId === null && input.type === undefined && existing?.type === 'projet'
+						? 'depense'
+						: input.type;
+			const finalType = (resolvedType ?? existing?.type) as TransactionType | undefined;
+			const patrimonyCategoryId =
+				finalType && PATRIMONY_INCOME_TYPES.includes(finalType)
+					? ensureCategory(db, PATRIMONY_INCOME_CATEGORY)
+					: null;
+			if (patrimonyCategoryId !== null && input.categoryId !== undefined && input.categoryId !== patrimonyCategoryId) {
+				throw new BadRequestError(
+					'La catégorie d’une transaction de type intérêt ou dividende ne peut pas être modifiée : elle est obligatoirement « Revenus du patrimoine ».'
+				);
+			}
+			const resolvedCategoryId =
+				patrimonyCategoryId !== null
+					? patrimonyCategoryId
+					: lockedCategoryId !== null
+						? lockedCategoryId
+						: input.categoryId !== undefined
+							? input.categoryId
+							: resolvedType !== undefined
+								? autoCategoryIdForType(db, resolvedType)
+								: undefined;
 			// Une catégorie, un type, un objectif ou un bien corrigé à la main n'est plus jamais recalculé automatiquement
 			const manual =
 				input.categoryId !== undefined ||
@@ -265,6 +341,8 @@ export const CRUD_RESOURCES: Readonly<Record<string, CrudResource>> = {
 				.update(transactions)
 				.set({
 					...input,
+					...(resolvedType !== undefined ? {type: resolvedType} : {}),
+					...(resolvedCategoryId !== undefined ? {categoryId: resolvedCategoryId} : {}),
 					...(clearGoal ? {goalId: null} : {}),
 					...(manual ? {categoryOrigin: 'utilisateur'} : {}),
 				})

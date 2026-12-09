@@ -1,4 +1,4 @@
-import {BUDGET_ROLES, YIELD_TRANSACTION_TYPES, type BudgetRole, type CategoryGroup, type SpendingGroup, type TransactionType} from '@core/interfaces/finance';
+import {BUDGET_ROLES, EXPENSE_TRANSACTION_TYPES, YIELD_TRANSACTION_TYPES, type BudgetRole, type CategoryGroup, type SpendingGroup, type TransactionType} from '@core/interfaces/finance';
 import {average, ratio, sumCents} from './money';
 import {monthOf, type MonthKey} from './months';
 
@@ -19,7 +19,7 @@ export interface MonthlyBudget {
 	readonly savingsRate: number | null;
 }
 
-const EXPENSE_TYPES: ReadonlyArray<TransactionType> = ['depense', 'frais'];
+const EXPENSE_TYPES: ReadonlyArray<TransactionType> = EXPENSE_TRANSACTION_TYPES;
 /** Entrées comptées en revenus : revenus d'activité et gains reçus sans contrepartie (intérêts, dividendes, saveback, cashback, parrainage). */
 const INCOME_TYPES: ReadonlyArray<TransactionType> = ['revenu', ...YIELD_TRANSACTION_TYPES];
 

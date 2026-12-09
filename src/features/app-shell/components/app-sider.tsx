@@ -24,6 +24,7 @@ import {
 	SwapOutlined,
 	TagsOutlined,
 	UserOutlined,
+	WarningOutlined,
 } from '@ant-design/icons';
 import {APP_NAME} from '@config';
 import {ThemedTitle, useThemedLayoutContext, type RefineThemedLayoutSiderProps} from '@refinedev/antd';
@@ -41,10 +42,10 @@ const PARENT_BY_KEY: Readonly<Record<string, string>> = {
 	positions: 'investment',
 	interests: 'investment',
 	'profile-info': 'profile',
-	goals: 'profile',
 	documents: 'profile',
+	'data-health': 'profile',
+	'suspicious-transactions': 'profile',
 	'settings-general': 'settings',
-	'data-health': 'settings',
 	'settings-mcp': 'settings',
 	'settings-asset-classes': 'settings',
 	'settings-categories': 'settings',
@@ -90,6 +91,9 @@ const selectedKeyFromRoute = (pathname: string, tab: string | null): string => {
 	}
 	if (pathname.startsWith('/data-health')) {
 		return 'data-health';
+	}
+	if (pathname.startsWith('/suspicious-transactions')) {
+		return 'suspicious-transactions';
 	}
 	if (pathname.startsWith('/settings')) {
 		switch (tab) {
@@ -159,6 +163,7 @@ const SiderMenu: FunctionComponent<{readonly collapsed: boolean; readonly onNavi
 				{key: 'interests', icon: <RiseOutlined />, label: link('/interests', translate('menu.interests'))},
 			],
 		},
+		{key: 'goals', icon: <AimOutlined />, label: link('/goals', translate('menu.goals'))},
 		{
 			key: 'profile',
 			icon: <UserOutlined />,
@@ -169,8 +174,17 @@ const SiderMenu: FunctionComponent<{readonly collapsed: boolean; readonly onNavi
 					icon: <IdcardOutlined />,
 					label: link('/settings?tab=profile', translate('menu.profileInfo')),
 				},
-				{key: 'goals', icon: <AimOutlined />, label: link('/goals', translate('menu.goals'))},
 				{key: 'documents', icon: <FolderOpenOutlined />, label: link('/documents', translate('menu.documents'))},
+				{
+					key: 'data-health',
+					icon: <SafetyCertificateOutlined />,
+					label: link('/data-health', translate('menu.dataHealth')),
+				},
+				{
+					key: 'suspicious-transactions',
+					icon: <WarningOutlined />,
+					label: link('/suspicious-transactions', translate('menu.suspiciousTransactions')),
+				},
 			],
 		},
 		{
@@ -182,11 +196,6 @@ const SiderMenu: FunctionComponent<{readonly collapsed: boolean; readonly onNavi
 					key: 'settings-general',
 					icon: <SettingOutlined />,
 					label: link('/settings', translate('menu.settingsGeneral')),
-				},
-				{
-					key: 'data-health',
-					icon: <SafetyCertificateOutlined />,
-					label: link('/data-health', translate('menu.dataHealth')),
 				},
 				{
 					key: 'settings-mcp',
@@ -233,7 +242,7 @@ const SiderMenu: FunctionComponent<{readonly collapsed: boolean; readonly onNavi
 };
 SiderMenu.displayName = 'SiderMenu';
 
-/** Barre latérale structurée : accès direct (Tableau de bord, Comptes, Biens, Crédits) puis « Comptabilité », « Investissement », « Mon Profil », « Paramètres ». */
+/** Barre latérale structurée : accès direct (Tableau de bord, Comptes, Biens, Crédits, Mes projets) et menus « Comptabilité », « Investissement », « Mes données », « Paramètres ». */
 const AppSider: FunctionComponent<RefineThemedLayoutSiderProps> = ({Title: TitleFromProps}) => {
 	const {token} = theme.useToken();
 	const {siderCollapsed, setSiderCollapsed, mobileSiderOpen, setMobileSiderOpen} = useThemedLayoutContext();

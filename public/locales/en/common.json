@@ -4,7 +4,7 @@
 		"groups": {
 			"accounting": "Accounting",
 			"investment": "Investments",
-			"profile": "My Profile",
+			"profile": "My data",
 			"settings": "Settings"
 		},
 		"documents": "My documents",
@@ -22,7 +22,8 @@
 		"settingsAssetClasses": "Asset classes",
 		"settingsCategories": "Categories",
 		"settingsBackup": "Exports / imports & backup",
-		"profileInfo": "My information",
+		"profileInfo": "My profile",
+		"suspiciousTransactions": "Suspicious transactions",
 		"interests": "Gains",
 		"debts": "Loans",
 		"positions": "Holdings"
@@ -158,7 +159,9 @@
 		"mergeTitle": "Merge \"{{name}}\" into…",
 		"mergeHint": "Its transactions, rules and budgets move to the chosen category, then it is deleted.",
 		"mergeTarget": "Target category",
-		"mergeButton": "Merge and delete"
+		"mergeButton": "Merge and delete",
+		"protectedBadge": "System",
+		"protectedHint": "System category required by automatic rules and calculations: cannot be renamed or deleted."
 	},
 	"recommendations": {
 		"placer_argent_qui_dort": "{{amount}} is sitting idle in your checking accounts: invested at {{rate}}, it would earn about {{gain}} per year.",
@@ -464,6 +467,27 @@
 		"summaryNet": "Net balance",
 		"expensesByCategory": "Expenses breakdown by category",
 		"noExpensesPie": "No expenses in this selection.",
+		"breakdownTitle": "Transactions breakdown",
+		"breakdownEmpty": "No transactions in this selection.",
+		"breakdownIncludeTransfers": "Transfers",
+		"breakdownCountValue": "{{count}} tx",
+		"breakdownMode": {
+			"breakdown": "Overview",
+			"categories": "Categories"
+		},
+		"breakdownUnit": {
+			"amount": "€",
+			"count": "Count"
+		},
+		"breakdownLabels": {
+			"depense": "Regular expenses",
+			"recurrente": "Recurring",
+			"projet": "Goals",
+			"epargne": "Savings & securities",
+			"revenu": "Income",
+			"gain": "Gains",
+			"virement": "Internal transfers"
+		},
 		"countLabel_one": "{{count}} transaction",
 		"countLabel_other": "{{count}} transactions",
 		"created": "Transaction added",
@@ -483,6 +507,9 @@
 		"linkGoalTitle": "Link this expense to a goal",
 		"goalLinkedTooltip": "Linked to goal “{{goal}}” — click to edit",
 		"goalHint": "Link this expense to a goal to track its actual spend and exclude it from project savings.",
+		"goalCategoryLockedTooltip": "Category enforced by goal “{{goal}}”",
+		"patrimonyCategoryLockedTooltip": "Locked category: interest and dividends are always classified under “Investment income”.",
+		"goalCategoryAutoNote": "Transactions linked to this goal automatically take the category “{{category}}”.",
 		"type": "Type",
 		"origin": "Origin",
 		"amount": "Amount",
@@ -504,7 +531,8 @@
 			"vente_titre": "Security sell",
 			"frais": "Fee",
 			"versement": "Deposit",
-			"retrait": "Withdrawal"
+			"retrait": "Withdrawal",
+			"projet": "Goal"
 		},
 		"categoryFor": "Category of “{{label}}”",
 		"manualCategory": "Chosen by you: never recalculated automatically",
@@ -512,6 +540,9 @@
 		"countedAs": "Counted as",
 		"recurring": "Recurring",
 		"recurringHint": "Regular debit still active (subscription, insurance, plan), detected from the same merchant's history.",
+		"upcomingBadge": "Upcoming",
+		"upcomingHint": "Projected transaction for the current month based on active recurring debits ({{cadence}}). Excluded from realized totals.",
+		"upcomingOrigin": "Planned recurring",
 		"roles": {
 			"revenu": "Income",
 			"gain": "Gain",
@@ -723,6 +754,7 @@
 			"assumedReturn": "Assumed return",
 			"assumedReturnHint": "Expected annual net return on investments for this goal.",
 			"savingsSource": "Savings type used",
+			"category": "Expense category",
 			"description": "Notes"
 		},
 		"form": {
@@ -734,6 +766,8 @@
 			"retirementTargetHint": "Optional for retirement: the financial independence number is used by default.",
 			"linkedAccountsHint": "The current balance of selected accounts is automatically counted toward progress.",
 			"linkedAccountsPlaceholder": "Select one or more accounts (savings, brokerage…)",
+			"categoryPlaceholder": "No enforced category",
+			"categoryHint": "When selected, all transactions linked to this goal automatically take this category and can no longer be edited.",
 			"totalPreview": "Total counted: {{amount}}",
 			"descriptionPlaceholder": "Details or notes for this goal (optional)",
 			"savingsSourceHint": "Project savings: monthly capacity excluding goal expenses (trips, gifts…). Wealth savings: actual net monthly wealth change.",
@@ -751,6 +785,7 @@
 		"income": "Income",
 		"inflows": "Inflows",
 		"outflows": "Outflows",
+		"netFlow": "Net cashflow",
 		"savingsNet": "Net saved",
 		"balanceChange": "Change over the month",
 		"reachedGoals": "Reached goals",
@@ -1322,5 +1357,45 @@
 		"marketDisabled": "Without price tracking (Settings → Prices and currencies), a holding is only valued on the dates of its statements.",
 		"empty": "No holdings on this date.",
 		"hint": "Cost basis: the one on the statement, otherwise rebuilt from the orders in your cash statements (weighted average cost). Value: statement of the day, otherwise quantity × closing price converted to euros at that day's rate. Realized gain adds up sales up to that date. Price history is completed at each refresh."
+	},
+	"suspiciousTransactions": {
+		"title": "Suspicious transactions to review",
+		"subtitle": "Automatically flagged anomalies (probable duplicates, unusual amounts, fees, unmatched transfers) and transactions you report manually.",
+		"flagButton": "Flag a transaction",
+		"openTransactions": "View transactions",
+		"pendingKpi": "To review",
+		"amountKpi": "Amount at stake",
+		"duplicatesKpi": "Probable duplicates",
+		"verifiedKpi": "Verified",
+		"filterPending": "To review ({{count}})",
+		"filterVerified": "Verified ({{count}})",
+		"filterAll": "All ({{count}})",
+		"searchPlaceholder": "Filter by label, account or reason…",
+		"reasonCol": "Flag reason",
+		"verifiedBadge": "Verified",
+		"reasons": {
+			"doublon": "Probable duplicate",
+			"montant_inhabituel": "Unusual amount",
+			"frais_eleves": "Bank fees",
+			"virement_non_apparie": "Unmatched transfer",
+			"date_future": "Future date",
+			"signalement_manuel": "Manual flag"
+		},
+		"verifyAction": "Mark verified",
+		"verifyHint": "Marks this transaction as legitimate (and clears quarantine if applicable).",
+		"transferAction": "Internal transfer",
+		"transferHint": "Reclassifies as an internal transfer outside budget.",
+		"reopenAction": "Reopen",
+		"deleteConfirm": "Permanently delete this transaction?",
+		"actionDone": "Updated",
+		"modalTitle": "Flag a transaction to review",
+		"selectLabel": "Transaction",
+		"selectPlaceholder": "Select a transaction (date, account, label, amount)…",
+		"selectRequired": "Please select a transaction to flag.",
+		"noteLabel": "Reason or note (optional)",
+		"notePlaceholder": "E.g. Unknown debit to dispute, amount to verify on receipt…",
+		"flagSaved": "Transaction flagged for review",
+		"emptyPending": "No suspicious transactions to review.",
+		"emptyAll": "No flagged or suspicious transactions."
 	}
 }

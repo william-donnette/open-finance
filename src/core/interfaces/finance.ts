@@ -115,11 +115,37 @@ export const TRANSACTION_TYPES = [
 	'frais',
 	'versement',
 	'retrait',
+	'projet',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
+/** Types de transaction pouvant être rattachés à un projet (`goalId`). */
+export const GOAL_LINKABLE_TRANSACTION_TYPES: ReadonlyArray<TransactionType> = ['depense', 'frais', 'projet'];
+
+/** Types d'opérations comptabilisées comme dépenses budgétaires (hors épargne et virements). */
+export const EXPENSE_TRANSACTION_TYPES: ReadonlyArray<TransactionType> = ['depense', 'frais', 'projet'];
+
 /** Types de transaction qui constituent un revenu du placement (rendement). */
 export const YIELD_TRANSACTION_TYPES: ReadonlyArray<TransactionType> = ['interet', 'dividende', 'saveback'];
+
+/** Types d'opérations liés automatiquement à la catégorie « Revenus du patrimoine ». */
+export const PATRIMONY_INCOME_TYPES: ReadonlyArray<TransactionType> = ['interet', 'dividende'];
+
+/** Catégorie associée automatiquement aux intérêts et dividendes. */
+export const PATRIMONY_INCOME_CATEGORY = {name: 'Revenus du patrimoine', group: 'revenus'} as const;
+
+/** Catégories système nécessaires aux règles automatiques et calculs : non supprimables ni renommables. */
+export const PROTECTED_CATEGORY_NAMES: ReadonlyArray<string> = [
+	'Revenus du patrimoine',
+	'Autres revenus',
+	'Épargne',
+	'Salaire',
+	'Achats de titres',
+	'Ventes de titres',
+];
+
+/** Indique si une catégorie système est protégée contre la suppression et le renommage. */
+export const isProtectedCategoryName = (name: string): boolean => PROTECTED_CATEGORY_NAMES.includes(name);
 
 /** Types d'opérations sans choix de catégorie budgétaire (virements internes et ordres sur titres). */
 export const TRANSACTION_TYPES_WITHOUT_CATEGORY: ReadonlyArray<TransactionType> = [
@@ -131,6 +157,10 @@ export const TRANSACTION_TYPES_WITHOUT_CATEGORY: ReadonlyArray<TransactionType> 
 /** Façon dont une opération est comptée dans le budget (page Transactions). */
 export const BUDGET_ROLES = ['revenu', 'gain', 'depense', 'epargne', 'virement'] as const;
 export type BudgetRole = (typeof BUDGET_ROLES)[number];
+
+/** Segments de répartition globale des transactions (sans double comptage). */
+export const TRANSACTION_BREAKDOWN_KEYS = ['depense', 'recurrente', 'projet', 'epargne', 'revenu', 'gain', 'virement'] as const;
+export type TransactionBreakdownKey = (typeof TRANSACTION_BREAKDOWN_KEYS)[number];
 
 /**
  * Natures des gains réellement reçus (argent versé sans l'avoir demandé) : intérêts, dividendes, saveback, cashback,

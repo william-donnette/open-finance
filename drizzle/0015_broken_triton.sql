@@ -1,0 +1,1 @@
+ALTER TABLE `goals` ADD `category_id` integer REFERENCES categories(id);

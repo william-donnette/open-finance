@@ -75,6 +75,7 @@ const goalPayload = (args: Partial<z.output<typeof goalArgs>>): Record<string, u
 			accountIds: args.comptes_lies,
 			assumedReturn: args.rendement_hypothese,
 			savingsSource: args.source_epargne,
+			categoryId: args.categorie_id,
 		}).filter(([, value]) => value !== undefined)
 	);
 
@@ -107,6 +108,13 @@ const goalArgs = z.object({
 		.optional()
 		.describe("Type d'épargne utilisé : 'projets' (capacité hors dépenses d'objectifs) ou 'patrimoine' (variation nette du patrimoine)"),
 	description: z.string().optional(),
+	categorie_id: z
+		.number()
+		.int()
+		.positive()
+		.nullable()
+		.optional()
+		.describe('Identifiant de catégorie (voir list_categories) : toutes les dépenses liées à ce projet prennent automatiquement cette catégorie'),
 });
 
 /** Outils financiers calculés par `src/core/metrics/` et exposés au serveur MCP. */

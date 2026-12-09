@@ -75,10 +75,23 @@ const normalizeLabel = (label: string): string => label.toLowerCase().replace(/[
 
 /** Doublons (même compte, date, montant, libellé proche, sources différentes) : mis en quarantaine, à valider. */
 export const quarantineDuplicates = (db: Db): Array<Finding> => {
+	const ignoredIds = new Set(
+		db
+			.select({key: dataAlerts.key, status: dataAlerts.status})
+			.from(dataAlerts)
+			.where(eq(dataAlerts.check, 'suspect_tx'))
+			.all()
+			.filter((alert) => alert.status === 'ignoree')
+			.map((alert) => Number(alert.key.replace('suspect_tx:', '')))
+			.filter(Number.isFinite)
+	);
 	const rows = db.select().from(transactions).where(eq(transactions.quarantined, false)).all();
 	const seen = new Map<string, (typeof rows)[number]>();
 	const findings: Array<Finding> = [];
 	for (const row of rows.sort((a, b) => a.sourceRank - b.sourceRank)) {
+		if (ignoredIds.has(row.id)) {
+			continue;
+		}
 		const key = `${row.accountId}|${row.date}|${row.amountCents}|${normalizeLabel(row.label)}`;
 		const original = seen.get(key);
 		if (original && original.source !== row.source) {
@@ -204,7 +217,7 @@ export const runChecks = (
 		.from(dataAlerts)
 		.where(eq(dataAlerts.status, 'ouverte'))
 		.all()
-		.filter((alert) => !keys.has(alert.key));
+		.filter((alert) => !alert.key.startsWith('manual_suspect:') && !keys.has(alert.key));
 	for (const alert of stale) {
 		db.update(dataAlerts)
 			.set({status: 'resolue', updatedAt: new Date().toISOString()})

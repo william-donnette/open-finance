@@ -34,7 +34,7 @@ const DEMO_BUDGET_TEMPLATE: ReadonlyArray<{name: string; group: CategoryGroup; p
 	{name: 'Logement', group: 'besoins', plannedCents: 85_000},
 	{name: 'Courses', group: 'besoins', plannedCents: 40_000},
 	{name: 'Loisirs', group: 'envies', plannedCents: 25_000},
-	{name: 'Restaurants', group: 'envies', plannedCents: 15_000},
+	{name: 'Restaurants/Bar', group: 'envies', plannedCents: 15_000},
 	{name: 'Épargne long terme', group: 'epargne', plannedCents: 50_000},
 ];
 
@@ -45,7 +45,7 @@ const CATEGORY_GROUPS: Readonly<Record<string, CategoryGroup>> = {
 	Électricité: 'besoins',
 	Internet: 'besoins',
 	'Assurance habitation': 'besoins',
-	Restaurants: 'envies',
+	'Restaurants/Bar': 'envies',
 	Abonnements: 'envies',
 	'Cadeaux et dons': 'envies',
 	Voyages: 'envies',
@@ -125,7 +125,7 @@ const demoOperations = (months: ReadonlyArray<string>, today: string): Array<Dem
 			courant(dayOf(month, 2 + i * 4), -between(3_500, 9_500), 'CB SUPERMARCHE DEMO', 'Courses');
 		}
 		for (let i = 0; i < 3; i++) {
-			courant(dayOf(month, 6 + i * 8), -between(1_800, 4_800), 'CB BRASSERIE DU PORT', 'Restaurants');
+			courant(dayOf(month, 6 + i * 8), -between(1_800, 4_800), 'CB BRASSERIE DU PORT', 'Restaurants/Bar');
 		}
 		const shop = unknownShops[step % unknownShops.length] ?? 'CB COMMERCE DEMO';
 		courant(dayOf(month, 18), -between(1_500, 6_000), shop, null);

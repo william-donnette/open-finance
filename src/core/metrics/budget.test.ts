@@ -19,14 +19,15 @@ describe('computeMonthlyBudget', () => {
 				{date: '2026-10-06', amountCents: -10_000, type: 'frais', categoryId: 2},
 				{date: '2026-10-07', amountCents: -50_000, type: 'virement_interne', categoryId: null},
 				{date: '2026-10-08', amountCents: -30_000, type: 'achat_titre', categoryId: null},
+				{date: '2026-10-09', amountCents: -45_000, type: 'projet', categoryId: 1},
 				{date: '2026-11-01', amountCents: 999_999, type: 'revenu', categoryId: null},
 			],
 			'2026-10'
 		);
 		expect(budget.incomeCents).toBe(200_000);
-		expect(budget.expensesCents).toBe(150_000);
-		expect(budget.savingsCents).toBe(50_000);
-		expect(budget.savingsRate).toBe(0.25);
+		expect(budget.expensesCents).toBe(195_000);
+		expect(budget.savingsCents).toBe(5_000);
+		expect(budget.savingsRate).toBe(0.025);
 	});
 
 	it('exclut des dépenses les sorties classées dans une catégorie du groupe épargne', () => {
@@ -138,6 +139,7 @@ describe('budgetRoleOf', () => {
 		expect(budgetRoleOf('vente_titre', 'epargne')).toBe('epargne');
 		expect(budgetRoleOf('versement', null)).toBe('epargne');
 		expect(budgetRoleOf('retrait', null)).toBe('epargne');
+		expect(budgetRoleOf('projet', 'envies')).toBe('depense');
 	});
 });
 

@@ -9,6 +9,7 @@ import {runDailySync} from '@server/scheduler/jobs';
 import {linkTransactionsToAsset, recordAssetPurchase, recordAssetSale} from '@server/services/assets';
 import {mergeCategory} from '@server/services/categories';
 import {resetInstrumentQuote} from '@server/services/market';
+import {reviewSuspiciousTransaction} from '@server/services/suspicious-transactions';
 import {NextResponse, type NextRequest} from 'next/server';
 import {z} from 'zod';
 
@@ -42,6 +43,8 @@ async function handlePost(request: NextRequest, {params}: {params: Promise<{acti
 				return NextResponse.json(linkTransactionsToAsset(db, await request.json().catch(() => ({}))));
 			case 'merge-category':
 				return NextResponse.json(mergeCategory(db, await request.json().catch(() => ({}))));
+			case 'suspicious-transaction':
+				return NextResponse.json(reviewSuspiciousTransaction(db, await request.json().catch(() => ({}))));
 			case 'backup':
 				return NextResponse.json({file: await createBackup()});
 			default:

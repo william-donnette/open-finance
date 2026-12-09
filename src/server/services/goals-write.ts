@@ -1,9 +1,9 @@
 import 'server-only';
 import {FI_DEFINITIONS, GOAL_SAVINGS_SOURCES, GOAL_TYPES, RISK_TOLERANCES} from '@core/interfaces/finance';
 import type {Db, Tx} from '@server/db/client';
-import {conversations, goals, profile, proposals, transactions} from '@server/db/schema';
+import {categories, conversations, goals, profile, proposals, transactions} from '@server/db/schema';
 import {ensureReferenceData} from '@server/importers/writer';
-import {and, eq} from 'drizzle-orm';
+import {and, eq, inArray} from 'drizzle-orm';
 import {z} from 'zod';
 
 /** Date `YYYY-MM-DD` ou mois `YYYY-MM` (ramené au 1er du mois) : « juin 2058 » devient `2058-06-01`. */
@@ -23,6 +23,7 @@ export const goalInputSchema = z.object({
 	accountIds: z.array(z.number().int()).default([]),
 	assumedReturn: z.number().min(-0.5).max(0.5).default(0),
 	savingsSource: z.enum(GOAL_SAVINGS_SOURCES).default('projets'),
+	categoryId: z.number().int().positive().nullable().optional(),
 });
 export type GoalInputPayload = z.input<typeof goalInputSchema>;
 
@@ -35,12 +36,47 @@ const assertTarget = (type: string | undefined, targetCents: number | null | und
 	}
 };
 
+/** Vérifie que la catégorie fournie existe si elle est non nulle. */
+const assertCategoryExists = (db: Db | Tx, categoryId: number | null | undefined): void => {
+	if (categoryId === undefined || categoryId === null) {
+		return;
+	}
+	if (!db.select({id: categories.id}).from(categories).where(eq(categories.id, categoryId)).get()) {
+		throw new NotFoundError(`Catégorie ${categoryId} introuvable`);
+	}
+};
+
+/** Retourne la catégorie imposée par un projet, ou `null` s'il n'en a pas. */
+export const categoryIdForGoal = (db: Db | Tx, goalId: number | null | undefined): number | null => {
+	if (goalId === undefined || goalId === null) {
+		return null;
+	}
+	return db.select({categoryId: goals.categoryId}).from(goals).where(eq(goals.id, goalId)).get()?.categoryId ?? null;
+};
+
+/** Met à jour le type (`projet`) et la catégorie de toutes les opérations rattachées au projet. */
+export const syncGoalTransactionsCategory = (db: Db | Tx, goalId: number, categoryId: number | null): void => {
+	db.update(transactions)
+		.set({
+			type: 'projet',
+			...(categoryId !== null ? {categoryId} : {}),
+		})
+		.where(and(eq(transactions.goalId, goalId), inArray(transactions.type, ['depense', 'frais', 'projet'])))
+		.run();
+};
+
 export const createGoal = (db: Db | Tx, payload: unknown): typeof goals.$inferSelect => {
 	const values = goalInputSchema.parse(payload);
 	assertTarget(values.type, values.targetCents);
+	assertCategoryExists(db, values.categoryId);
 	return db
 		.insert(goals)
-		.values({...values, description: values.description ?? null, targetCents: values.targetCents ?? null})
+		.values({
+			...values,
+			description: values.description ?? null,
+			targetCents: values.targetCents ?? null,
+			categoryId: values.categoryId ?? null,
+		})
 		.returning()
 		.get();
 };
@@ -52,12 +88,16 @@ export const updateGoal = (db: Db | Tx, id: number, payload: unknown): typeof go
 		throw new NotFoundError(`Objectif ${id} introuvable`);
 	}
 	assertTarget(values.type ?? existing.type, values.targetCents === undefined ? existing.targetCents : values.targetCents);
-	return db
+	assertCategoryExists(db, values.categoryId);
+	const updated = db
 		.update(goals)
 		.set({...values, updatedAt: new Date().toISOString()})
 		.where(eq(goals.id, id))
 		.returning()
 		.get();
+	// Toute opération déjà liée au projet passe en type « projet » et adopte sa catégorie le cas échéant
+	syncGoalTransactionsCategory(db, updated.id, updated.categoryId);
+	return updated;
 };
 
 export const profileSchema = z.object({
@@ -105,6 +145,10 @@ export const deleteGoal = (db: Db, id: number): void => {
 		const now = new Date().toISOString();
 		tx.update(proposals).set({status: 'refusee', decidedAt: now}).where(and(eq(proposals.goalId, id), eq(proposals.status, 'en_attente'))).run();
 		tx.update(proposals).set({goalId: null}).where(eq(proposals.goalId, id)).run();
+		tx.update(transactions)
+			.set({goalId: null, type: 'depense'})
+			.where(and(eq(transactions.goalId, id), eq(transactions.type, 'projet')))
+			.run();
 		tx.update(transactions).set({goalId: null}).where(eq(transactions.goalId, id)).run();
 		tx.update(conversations).set({goalId: null, status: 'terminee', updatedAt: now}).where(eq(conversations.goalId, id)).run();
 		tx.delete(goals).where(eq(goals.id, id)).run();

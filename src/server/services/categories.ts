@@ -1,4 +1,5 @@
 import 'server-only';
+import {isProtectedCategoryName} from '@core/interfaces/finance';
 import type {Db} from '@server/db/client';
 import {
 	budgetActuals,
@@ -6,6 +7,7 @@ import {
 	budgetTemplates,
 	categories,
 	categoryRules,
+	goals,
 	plannedExpenses,
 	transactions,
 } from '@server/db/schema';
@@ -28,11 +30,13 @@ export const mergeCategory = (db: Db, payload: unknown): {moved: number} => {
 	if (fromId === toId) {
 		throw new BadRequestError('Choisissez une autre catégorie que celle à supprimer.');
 	}
-	const exists = (id: number): boolean =>
-		db.select({id: categories.id}).from(categories).where(eq(categories.id, id)).get() !==
-		undefined;
-	if (!exists(fromId) || !exists(toId)) {
+	const fromRow = db.select().from(categories).where(eq(categories.id, fromId)).get();
+	const toRow = db.select().from(categories).where(eq(categories.id, toId)).get();
+	if (!fromRow || !toRow) {
 		throw new BadRequestError('Catégorie introuvable.');
+	}
+	if (isProtectedCategoryName(fromRow.name)) {
+		throw new BadRequestError('Cette catégorie système ne peut pas être fusionnée ni supprimée.');
 	}
 	return db.transaction((tx) => {
 		const moved = tx
@@ -47,6 +51,10 @@ export const mergeCategory = (db: Db, payload: unknown): {moved: number} => {
 		tx.update(plannedExpenses)
 			.set({categoryId: toId})
 			.where(eq(plannedExpenses.categoryId, fromId))
+			.run();
+		tx.update(goals)
+			.set({categoryId: toId})
+			.where(eq(goals.categoryId, fromId))
 			.run();
 
 		const template = tx

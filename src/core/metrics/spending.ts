@@ -1,4 +1,4 @@
-import {YIELD_TRANSACTION_TYPES, type CategoryGroup, type TransactionType} from '@core/interfaces/finance';
+import {EXPENSE_TRANSACTION_TYPES, YIELD_TRANSACTION_TYPES, type CategoryGroup, type TransactionType} from '@core/interfaces/finance';
 import {average, sumCents} from './money';
 import {monthOf, monthsBetween, type MonthKey} from './months';
 
@@ -24,7 +24,7 @@ export interface SpendingCategory {
 /** Clé des dépenses sans catégorie dans les totaux. */
 export const UNCATEGORIZED = 0;
 
-const EXPENSE_TYPES: ReadonlyArray<TransactionType> = ['depense', 'frais'];
+const EXPENSE_TYPES: ReadonlyArray<TransactionType> = EXPENSE_TRANSACTION_TYPES;
 const EXPENSE_GROUPS: ReadonlyArray<CategoryGroup> = ['besoins', 'envies', 'remboursements'];
 
 export type CategoryMonthTotals = ReadonlyMap<MonthKey, ReadonlyMap<number, number>>;
@@ -307,6 +307,8 @@ export interface RecurringInput {
 	/** Signé : seules les sorties sont analysées */
 	readonly amountCents: number;
 	readonly categoryId?: number | null;
+	readonly accountId?: number | null;
+	readonly type?: string;
 }
 
 export type RecurringCadence = 'mensuel' | 'annuel';
@@ -315,6 +317,8 @@ export interface RecurringCharge {
 	readonly key: string;
 	readonly label: string;
 	readonly categoryId: number | null;
+	readonly accountId: number | null;
+	readonly lastType: string;
 	readonly cadence: RecurringCadence;
 	readonly occurrences: number;
 	readonly lastDate: string;
@@ -325,6 +329,7 @@ export interface RecurringCharge {
 	readonly changeRatio: number | null;
 	/** Coût ramené au mois */
 	readonly monthlyCostCents: number;
+	readonly gapDays: number;
 	readonly nextDate: string;
 	/** Encore prélevé : dernière échéance il y a moins d'une fois et demie la périodicité */
 	readonly active: boolean;
@@ -380,10 +385,14 @@ export const detectRecurring = (items: ReadonlyArray<RecurringInput>, today: str
 		const change = lastAmountCents - previousAmountCents;
 		const lastDay = dayNumber(last?.date ?? today);
 		const categoryId = [...sorted].reverse().find((item) => item.categoryId != null)?.categoryId ?? null;
+		const accountId = [...sorted].reverse().find((item) => item.accountId != null)?.accountId ?? null;
+		const gapDays = Math.round(gap);
 		charges.push({
 			key,
 			label: last?.label ?? key,
 			categoryId,
+			accountId,
+			lastType: last?.type ?? 'depense',
 			cadence,
 			occurrences: sorted.length,
 			lastDate: last?.date ?? today,
@@ -391,11 +400,49 @@ export const detectRecurring = (items: ReadonlyArray<RecurringInput>, today: str
 			previousAmountCents,
 			changeRatio: Math.abs(change) >= 50 && previousAmountCents > 0 && Math.abs(change) / previousAmountCents >= 0.02 ? change / previousAmountCents : null,
 			monthlyCostCents: cadence === 'mensuel' ? lastAmountCents : Math.round(lastAmountCents / 12),
-			nextDate: isoOfDay(lastDay + Math.round(gap)),
+			gapDays,
+			nextDate: isoOfDay(lastDay + gapDays),
 			active: todayNumber - lastDay <= gap * 1.5,
 		});
 	}
 	return charges.sort((a, b) => b.monthlyCostCents - a.monthlyCostCents);
+};
+
+export interface UpcomingRecurring {
+	readonly charge: RecurringCharge;
+	/** Date prévue au format YYYY-MM-DD (mois courant, à partir d'`today`) */
+	readonly date: string;
+	/** Montant signé prévu (négatif pour une sortie) */
+	readonly amountCents: number;
+}
+
+/**
+ * Échéances récurrentes encore à venir dans le mois en cours à partir de `today` :
+ * ignore les prélèvements déjà enregistrés ce mois-ci (`lastDate` déjà dans le mois courant),
+ * avance d'une période si la dernière trace remonte au mois précédent (relevé intermédiaire absent)
+ * et ne conserve que les dates comprises entre `today` et la fin du mois en cours.
+ */
+export const upcomingMonthRecurring = (
+	charges: ReadonlyArray<RecurringCharge>,
+	today: string
+): Array<UpcomingRecurring> => {
+	const current = monthOf(today);
+	const upcoming: Array<UpcomingRecurring> = [];
+	for (const charge of charges) {
+		if (!charge.active || monthOf(charge.lastDate) >= current) {
+			continue;
+		}
+		let day = dayNumber(charge.nextDate);
+		const step = Math.max(1, charge.gapDays);
+		while (monthOf(isoOfDay(day)) < current) {
+			day += step;
+		}
+		const date = isoOfDay(day);
+		if (monthOf(date) === current && date >= today) {
+			upcoming.push({charge, date, amountCents: -charge.lastAmountCents});
+		}
+	}
+	return upcoming.sort((a, b) => b.date.localeCompare(a.date) || a.amountCents - b.amountCents);
 };
 
 export interface PlannedExpenseInput {

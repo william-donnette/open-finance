@@ -20,6 +20,7 @@ import {getHealthSummary} from '@server/services/health';
 import {getPositions} from '@server/services/market';
 import {getGains} from '@server/services/gains';
 import {getPortfolioAt, getPortfolioHistory} from '@server/services/portfolio';
+import {getSuspiciousTransactions} from '@server/services/suspicious-transactions';
 import {DateTime} from 'luxon';
 import {NextResponse, type NextRequest} from 'next/server';
 
@@ -60,6 +61,9 @@ async function handleGet(request: NextRequest, {params}: {params: Promise<{name:
 		}
 		if (name === 'loan-detail') {
 			return NextResponse.json(getLoanDetail(db, Number(search.get('id')), today));
+		}
+		if (name === 'suspicious-transactions') {
+			return NextResponse.json(getSuspiciousTransactions(db, today));
 		}
 		const data = loadFinanceData(db);
 		switch (name) {

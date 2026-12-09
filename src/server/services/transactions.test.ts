@@ -1,8 +1,11 @@
 import {SOURCE_RANK} from '@core/interfaces/finance';
 import {openDatabase} from '@server/db/client';
 import {accounts, transactions} from '@server/db/schema';
+import {CRUD_RESOURCES} from '@server/http/resources';
 import {assetClassIdOf, ensureCategory, ensureInstitution, ensureReferenceData, upsertBalance, emptyReport} from '@server/importers/writer';
+import {eq} from 'drizzle-orm';
 import {linkTransactionsToAsset} from './assets';
+import {createGoal, updateGoal} from './goals-write';
 import {getTransactionsView} from './transactions';
 
 describe('getTransactionsView', () => {
@@ -96,5 +99,133 @@ describe('getTransactionsView', () => {
 		});
 		const row = getTransactionsView(db).items[0];
 		expect(row).toMatchObject({type: 'virement_interne', categoryId: null, assetAccountId: carId, assetAccountName: 'Clio IV'});
+	});
+
+	it('prédit les futures échéances récurrentes du mois en cours avec date, compte et filtres', () => {
+		const {db} = openDatabase(':memory:');
+		ensureReferenceData(db);
+		const lclId = db
+			.insert(accounts)
+			.values({
+				key: 'cc-lcl',
+				name: 'LCL Compte de dépôt',
+				institutionId: ensureInstitution(db, 'LCL'),
+				assetClassId: assetClassIdOf(db, 'comptes_courants'),
+				envelope: 'courant',
+			})
+			.returning({id: accounts.id})
+			.get().id;
+		const boursoId = db
+			.insert(accounts)
+			.values({
+				key: 'cc-bourso',
+				name: 'BoursoBank',
+				institutionId: ensureInstitution(db, 'BoursoBank'),
+				assetClassId: assetClassIdOf(db, 'comptes_courants'),
+				envelope: 'courant',
+			})
+			.returning({id: accounts.id})
+			.get().id;
+		const sportId = ensureCategory(db, {name: 'Sport', group: 'envies'});
+
+		db.insert(transactions)
+			.values([
+				// Mensuel sur LCL : ~25 du mois → prévue le 25/12/2026
+				{accountId: lclId, date: '2026-09-25', amountCents: -2499, label: 'PRLV SEPA BASIC FIT FRANCE · REF:1', type: 'depense', categoryId: sportId, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'bf-1'},
+				{accountId: lclId, date: '2026-10-25', amountCents: -2499, label: 'PRLV SEPA BASIC FIT FRANCE · REF:2', type: 'depense', categoryId: sportId, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'bf-2'},
+				{accountId: lclId, date: '2026-11-25', amountCents: -2499, label: 'PRLV SEPA BASIC FIT FRANCE · REF:3', type: 'depense', categoryId: sportId, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'bf-3'},
+				// Mensuel sur BoursoBank déjà passé ce mois-ci (05/12) → plus dans les futures du 08/12
+				{accountId: boursoId, date: '2026-09-05', amountCents: -799, label: 'PRLV SEPA YOUPRICE', type: 'depense', categoryId: null, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'yp-1'},
+				{accountId: boursoId, date: '2026-10-05', amountCents: -799, label: 'PRLV SEPA YOUPRICE', type: 'depense', categoryId: null, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'yp-2'},
+				{accountId: boursoId, date: '2026-11-05', amountCents: -799, label: 'PRLV SEPA YOUPRICE', type: 'depense', categoryId: null, source: 'saisie', sourceRank: SOURCE_RANK.saisie, sourceId: 'yp-3'},
+			])
+			.run();
+
+		const view = getTransactionsView(db, {today: '2026-12-08'});
+		expect(view.upcomingRecurring).toEqual([
+			{
+				key: 'PRLV SEPA BASIC FIT FRANCE',
+				accountId: lclId,
+				accountName: 'LCL Compte de dépôt',
+				date: '2026-12-26',
+				amountCents: -2499,
+				label: 'PRLV SEPA BASIC FIT FRANCE',
+				categoryId: sportId,
+				categoryName: 'Sport',
+				type: 'depense',
+				budgetRole: 'depense',
+				cadence: 'mensuel',
+			},
+		]);
+		// Les totaux réalisés n'incluent pas la future transaction prévue
+		expect(view.outflowsCents).toBe(2499 * 3 + 799 * 3);
+		// Le filtre par compte filtre aussi les futures récurrentes
+		expect(getTransactionsView(db, {today: '2026-12-08', accountId: boursoId}).upcomingRecurring).toEqual([]);
+	});
+
+	it('applique et verrouille la catégorie d’un projet sur les transactions liées', () => {
+		const {db} = openDatabase(':memory:');
+		ensureReferenceData(db);
+		const accountId = db
+			.insert(accounts)
+			.values({
+				key: 'cc-goal',
+				name: 'Compte courant',
+				institutionId: ensureInstitution(db, 'Banque'),
+				assetClassId: assetClassIdOf(db, 'comptes_courants'),
+				envelope: 'courant',
+			})
+			.returning({id: accounts.id})
+			.get().id;
+		const travelId = ensureCategory(db, {name: 'Voyages', group: 'envies'});
+		const foodId = ensureCategory(db, {name: 'Alimentation', group: 'besoins'});
+
+		const goal = createGoal(db, {name: 'Japon 2027', type: 'achat', targetCents: 300_000, targetDate: '2027-05'});
+		const txA = db
+			.insert(transactions)
+			.values({
+				accountId,
+				date: '2026-11-01',
+				amountCents: -80_000,
+				label: 'VOL TOKYO',
+				type: 'depense',
+				categoryId: foodId,
+				goalId: goal.id,
+				source: 'saisie',
+				sourceRank: SOURCE_RANK.saisie,
+				sourceId: 'goal-tx-a',
+			})
+			.returning({id: transactions.id})
+			.get().id;
+
+		// Affecter une catégorie au projet passe les opérations liées en type « projet » et met à jour leur catégorie
+		updateGoal(db, goal.id, {categoryId: travelId});
+		expect(db.select({categoryId: transactions.categoryId, type: transactions.type}).from(transactions).where(eq(transactions.id, txA)).get()).toEqual({
+			categoryId: travelId,
+			type: 'projet',
+		});
+
+		const txResource = CRUD_RESOURCES.transactions!;
+		// Une nouvelle transaction liée à ce projet passe en type « projet » et prend automatiquement sa catégorie
+		const created = txResource.create!(db, {
+			accountId,
+			date: '2026-11-02',
+			amountCents: -12_000,
+			label: 'HOTEL KYOTO',
+			type: 'depense',
+			categoryId: foodId,
+			goalId: goal.id,
+		}) as {id: number; categoryId: number | null; type: string};
+		expect(created.categoryId).toBe(travelId);
+		expect(created.type).toBe('projet');
+
+		// Modifier manuellement la catégorie d'une transaction liée au projet est refusé
+		expect(() => txResource.update!(db, created.id, {categoryId: foodId})).toThrow();
+
+		const view = getTransactionsView(db, {goalId: goal.id});
+		expect(view.items.every((item) => item.categoryId === travelId && item.type === 'projet' && item.budgetRole === 'depense' && item.goalCategoryLocked)).toBe(true);
+		// Les opérations en projet restent comptées comme des dépenses dans le budget de la sélection, tout en ayant leur propre part dans la répartition
+		expect(view.outflowsCents).toBe(92_000);
+		expect(view.breakdown.find((b) => b.key === 'projet')).toEqual({key: 'projet', count: 2, amountCents: 92_000});
 	});
 });

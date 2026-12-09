@@ -1,7 +1,7 @@
 import 'server-only';
 import {categorizeGroups, isTooGenericPattern, recategorizeTransactions, uncategorizedGroups} from '@server/services/categorization';
 import {normalizeLabel} from '@core/documents/categorize';
-import {CATEGORY_GROUPS, DOCUMENT_STATUSES, DOCUMENT_TYPES, TRANSACTION_TYPES} from '@core/interfaces/finance';
+import {CATEGORY_GROUPS, DOCUMENT_STATUSES, DOCUMENT_TYPES, GOAL_LINKABLE_TRANSACTION_TYPES, PATRIMONY_INCOME_CATEGORY, PATRIMONY_INCOME_TYPES, TRANSACTION_TYPES, type TransactionType} from '@core/interfaces/finance';
 import {isMonthKey} from '@core/metrics/months';
 import {toCents} from '@core/metrics/money';
 import {FINANCE_TOOLS, forLlm, type FinanceToolContext} from './finance-tools';
@@ -11,6 +11,7 @@ import {integrateDocument} from '@server/documents/integrate';
 import {enqueueRead} from '@server/documents/queue';
 import type {StoredExtraction} from '@server/documents/reader';
 import {storeDocument} from '@server/documents/store';
+import {autoCategoryIdForType, ensureCategory} from '@server/importers/writer';
 import {linkTransactionsToAsset} from '@server/services/assets';
 import {
 	applyMonthBudgetLines,
@@ -227,14 +228,18 @@ const categorizationTools = [
 	tool({
 		name: 'link_goal_transactions',
 		description:
-			'Rattache ou détache des dépenses à un objectif (`goalId`, ou null pour détacher), sans écraser leur catégorie. Seules les dépenses peuvent être liées.',
+			'Rattache ou détache des dépenses à un objectif (`goalId`, ou null pour détacher). Si le projet a une catégorie associée, celle-ci est appliquée automatiquement aux opérations liées. Seules les dépenses peuvent être liées.',
 		scope: 'ecriture',
 		schema: z.object({
 			transactionIds: z.array(z.number().int().positive()).min(1).max(200),
 			goalId: z.number().int().positive().nullable(),
 		}),
 		run: (args, {db}) => {
-			if (args.goalId !== null && !db.select({id: goals.id}).from(goals).where(eq(goals.id, args.goalId)).get()) {
+			const goal =
+				args.goalId !== null
+					? db.select({id: goals.id, categoryId: goals.categoryId}).from(goals).where(eq(goals.id, args.goalId)).get()
+					: null;
+			if (args.goalId !== null && !goal) {
 				throw new Error(`Objectif ${args.goalId} introuvable`);
 			}
 			if (args.goalId !== null) {
@@ -243,17 +248,33 @@ const categorizationTools = [
 					.from(transactions)
 					.where(inArray(transactions.id, args.transactionIds))
 					.all();
-				const nonExpense = rows.filter((row) => !['depense', 'frais'].includes(row.type));
+				const nonExpense = rows.filter((row) => !GOAL_LINKABLE_TRANSACTION_TYPES.includes(row.type as TransactionType));
 				if (nonExpense.length > 0) {
 					throw new Error(
 						`Seules les dépenses peuvent être liées à un objectif (opérations refusées : ${nonExpense.map((r) => r.id).join(', ')})`
 					);
 				}
+				const updated = db
+					.update(transactions)
+					.set({
+						goalId: args.goalId,
+						type: 'projet',
+						...(goal && goal.categoryId !== null ? {categoryId: goal.categoryId} : {}),
+						categoryOrigin: 'utilisateur',
+					})
+					.where(inArray(transactions.id, args.transactionIds))
+					.returning({id: transactions.id})
+					.all();
+				return {updated: updated.length};
 			}
+			db.update(transactions)
+				.set({type: 'depense'})
+				.where(and(inArray(transactions.id, args.transactionIds), eq(transactions.type, 'projet')))
+				.run();
 			const updated = db
 				.update(transactions)
 				.set({
-					goalId: args.goalId,
+					goalId: null,
 					categoryOrigin: 'utilisateur',
 				})
 				.where(inArray(transactions.id, args.transactionIds))
@@ -282,12 +303,53 @@ const categorizationTools = [
 					throw new Error(`Catégorie ${args.categoryId} introuvable`);
 				}
 			}
-			const clearGoal = args.type !== undefined && !['depense', 'frais'].includes(args.type);
+			const targetRows = db
+				.select({id: transactions.id, type: transactions.type, goalId: transactions.goalId})
+				.from(transactions)
+				.where(inArray(transactions.id, args.transactionIds))
+				.all();
+			const clearGoal = args.type !== undefined && args.type !== 'projet';
+			if (!clearGoal && args.categoryId !== undefined) {
+				const linkedGoalIds = targetRows
+					.map((row) => row.goalId)
+					.filter((goalId): goalId is number => goalId !== null);
+				if (linkedGoalIds.length > 0) {
+					const lockedGoals = db
+						.select({id: goals.id, categoryId: goals.categoryId})
+						.from(goals)
+						.where(inArray(goals.id, linkedGoalIds))
+						.all()
+						.filter((goal) => goal.categoryId !== null && goal.categoryId !== args.categoryId);
+					if (lockedGoals.length > 0) {
+						throw new Error(
+							'La catégorie d’une opération liée à un projet ayant sa propre catégorie ne peut pas être modifiée.'
+						);
+					}
+				}
+			}
+			const hasPatrimonyIncome =
+				args.type !== undefined
+					? PATRIMONY_INCOME_TYPES.includes(args.type)
+					: targetRows.some((row) => PATRIMONY_INCOME_TYPES.includes(row.type as TransactionType));
+			const patrimonyCategoryId = hasPatrimonyIncome ? ensureCategory(db, PATRIMONY_INCOME_CATEGORY) : null;
+			if (patrimonyCategoryId !== null && args.categoryId !== undefined && args.categoryId !== patrimonyCategoryId) {
+				throw new Error(
+					'La catégorie d’une opération de type intérêt ou dividende ne peut pas être modifiée : elle est obligatoirement « Revenus du patrimoine ».'
+				);
+			}
+			const autoCategoryId =
+				patrimonyCategoryId !== null && args.type !== undefined && PATRIMONY_INCOME_TYPES.includes(args.type)
+					? patrimonyCategoryId
+					: args.categoryId !== undefined
+						? args.categoryId
+						: args.type !== undefined
+							? autoCategoryIdForType(db, args.type)
+							: undefined;
 			const updated = db
 				.update(transactions)
 				.set({
 					...(args.type !== undefined ? {type: args.type} : {}),
-					...(args.categoryId !== undefined ? {categoryId: args.categoryId} : {}),
+					...(autoCategoryId !== undefined ? {categoryId: autoCategoryId} : {}),
 					...(args.quarantined !== undefined ? {quarantined: args.quarantined} : {}),
 					...(clearGoal ? {goalId: null} : {}),
 					...(args.type !== undefined || args.categoryId !== undefined ? {categoryOrigin: 'utilisateur'} : {}),

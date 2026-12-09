@@ -3,10 +3,12 @@
 import {
 	AppstoreAddOutlined,
 	BankOutlined,
+	ClockCircleOutlined,
 	DeleteOutlined,
 	EditOutlined,
 	FlagOutlined,
 	GiftOutlined,
+	LockOutlined,
 	PlusOutlined,
 	RiseOutlined,
 	ShoppingOutlined,
@@ -17,10 +19,18 @@ import {
 } from '@ant-design/icons';
 import {useCurrency} from '@core/hooks/useCurrency';
 import {useMetric} from '@core/hooks/useMetric';
-import type {GoalsDto, TransactionItemDto, TransactionsViewDto} from '@core/interfaces/api';
+import type {
+	GoalsDto,
+	TransactionItemDto,
+	TransactionsViewDto,
+	UpcomingRecurringTransactionDto,
+} from '@core/interfaces/api';
 import {
 	BUDGET_ROLES,
 	CATEGORY_GROUPS,
+	GOAL_LINKABLE_TRANSACTION_TYPES,
+	PATRIMONY_INCOME_CATEGORY,
+	PATRIMONY_INCOME_TYPES,
 	TRANSACTION_TYPES,
 	TRANSACTION_TYPES_WITHOUT_CATEGORY,
 	type BudgetRole,
@@ -39,11 +49,13 @@ import TrendValue from '@ui/trend-value';
 import {
 	Button,
 	Card,
+	Checkbox,
 	Col,
 	Empty,
 	Input,
 	Popconfirm,
 	Row,
+	Segmented,
 	Select,
 	Space,
 	Table,
@@ -68,6 +80,9 @@ interface SimpleCategory {
 }
 
 type SortField = 'date' | 'account' | 'label' | 'category' | 'type' | 'amount';
+type TransactionsTableRow =
+	| (TransactionItemDto & {readonly upcoming?: false})
+	| (UpcomingRecurringTransactionDto & {readonly upcoming: true});
 
 /** Icône et couleur de chaque rôle budgétaire (toujours accompagnées du libellé). */
 const ROLE_STYLE: Readonly<Record<BudgetRole, {icon: ReactNode; color: string}>> = {
@@ -108,6 +123,9 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 	const [creatingCategory, setCreatingCategory] = useState(false);
 	const [assetTx, setAssetTx] = useState<TransactionItemDto | null>(null);
 	const [goalTx, setGoalTx] = useState<TransactionItemDto | null>(null);
+	const [chartView, setChartView] = useState<'breakdown' | 'categories'>('breakdown');
+	const [breakdownUnit, setBreakdownUnit] = useState<'amount' | 'count'>('amount');
+	const [includeTransfers, setIncludeTransfers] = useState(false);
 
 	const queryParams: Record<string, string | number> = {
 		origin: 'all',
@@ -166,6 +184,11 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 
 	const data = feed.data;
 	const items = data?.items ?? [];
+	const upcomingRows: Array<TransactionsTableRow> =
+		page === 1
+			? (data?.upcomingRecurring ?? []).map((item) => ({...item, upcoming: true as const}))
+			: [];
+	const tableRows: Array<TransactionsTableRow> = [...upcomingRows, ...items];
 	const total = data?.total ?? 0;
 
 	const categorySelectOptions = CATEGORY_GROUPS.map((group) => ({
@@ -196,8 +219,15 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 		const label = entry.name ?? translate('transactions.uncategorized');
 		return {key: label, label, value: entry.amountCents / 100};
 	});
+	const breakdownSlices: Array<PieSliceItem> = (data?.breakdown ?? [])
+		.filter((entry) => includeTransfers || entry.key !== 'virement')
+		.map((entry) => ({
+			key: entry.key,
+			label: translate(`transactions.breakdownLabels.${entry.key}`),
+			value: breakdownUnit === 'amount' ? entry.amountCents / 100 : entry.count,
+		}));
 
-	const handleTableChange: TableProps<TransactionItemDto>['onChange'] = (
+	const handleTableChange: TableProps<TransactionsTableRow>['onChange'] = (
 		pagination,
 		filters,
 		sorter
@@ -294,16 +324,66 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 					<Col xs={24} xl={14}>
 						<Card
 							size="small"
-							title={translate('transactions.expensesByCategory')}
+							title={translate(
+								chartView === 'breakdown'
+									? 'transactions.breakdownTitle'
+									: 'transactions.expensesByCategory'
+							)}
+							extra={
+								<Space size={8} wrap>
+									{chartView === 'breakdown' && (
+										<>
+											<Checkbox
+												checked={includeTransfers}
+												onChange={(event) => setIncludeTransfers(event.target.checked)}
+											>
+												{translate('transactions.breakdownIncludeTransfers')}
+											</Checkbox>
+											<Segmented<'amount' | 'count'>
+												size="small"
+												value={breakdownUnit}
+												onChange={setBreakdownUnit}
+												options={[
+													{value: 'amount', label: translate('transactions.breakdownUnit.amount')},
+													{value: 'count', label: translate('transactions.breakdownUnit.count')},
+												]}
+											/>
+										</>
+									)}
+									<Segmented<'breakdown' | 'categories'>
+										size="small"
+										value={chartView}
+										onChange={setChartView}
+										options={[
+											{value: 'breakdown', label: translate('transactions.breakdownMode.breakdown')},
+											{value: 'categories', label: translate('transactions.breakdownMode.categories')},
+										]}
+									/>
+								</Space>
+							}
 							className="h-full"
 						>
-							<PieDistributionChart
-								items={expenseSlices}
-								formatValue={(euros) => moneyShort(euros * 100)}
-								formatShare={(share) => percent(share, 0)}
-								height={230}
-								emptyText={translate('transactions.noExpensesPie')}
-							/>
+							{chartView === 'breakdown' ? (
+								<PieDistributionChart
+									items={breakdownSlices}
+									formatValue={(val) =>
+										breakdownUnit === 'amount'
+											? moneyShort(val * 100)
+											: translate('transactions.breakdownCountValue', {count: Math.round(val)})
+									}
+									formatShare={(share) => percent(share, 0)}
+									height={230}
+									emptyText={translate('transactions.breakdownEmpty')}
+								/>
+							) : (
+								<PieDistributionChart
+									items={expenseSlices}
+									formatValue={(euros) => moneyShort(euros * 100)}
+									formatShare={(share) => percent(share, 0)}
+									height={230}
+									emptyText={translate('transactions.noExpensesPie')}
+								/>
+							)}
 						</Card>
 					</Col>
 				</Row>
@@ -363,7 +443,7 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 					isError={feed.isError}
 					errorTitle={translate('errors.loading')}
 				>
-					{data && total === 0 && items.length === 0 ? (
+					{data && total === 0 && tableRows.length === 0 ? (
 						<Empty description={translate('transactions.empty')}>
 							<Link
 								href={
@@ -382,9 +462,10 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 							</Link>
 						</Empty>
 					) : (
-						<Table<TransactionItemDto>
+						<Table<TransactionsTableRow>
 							size="small"
-							rowKey="id"
+							rowKey={(row) => (row.upcoming ? `upcoming-${row.key}` : String(row.id))}
+							rowClassName={(row) => (row.upcoming ? 'bg-blue-50/40 dark:bg-blue-950/20 opacity-85' : '')}
 							scroll={{x: 'max-content'}}
 							onChange={handleTableChange}
 							pagination={{
@@ -396,7 +477,7 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 								showQuickJumper: true,
 								hideOnSinglePage: false,
 							}}
-							dataSource={[...items]}
+							dataSource={tableRows}
 							columns={[
 								{
 									title: translate('transactions.date'),
@@ -427,7 +508,23 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 													{label}
 												</span>
 											</Tooltip>
-											{row.goalId !== null && row.goalName && (
+											{row.upcoming && (
+												<Tooltip
+													title={translate('transactions.upcomingHint', {
+														cadence: translate(
+															`budget.outlook.${row.cadence}`
+														).toLowerCase(),
+													})}
+												>
+													<Tag
+														color="blue"
+														icon={<ClockCircleOutlined />}
+													>
+														{translate('transactions.upcomingBadge')}
+													</Tag>
+												</Tooltip>
+											)}
+											{!row.upcoming && row.goalId !== null && row.goalName && (
 												<Tooltip
 													title={translate(
 														'transactions.goalLinkedTooltip',
@@ -444,24 +541,26 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 													</Tag>
 												</Tooltip>
 											)}
-											{row.assetAccountId !== null && row.assetAccountName && (
-												<Tooltip
-													title={translate(
-														'transactions.assetLinkedTooltip',
-														{asset: row.assetAccountName}
-													)}
-												>
-													<Tag
-														color="purple"
-														icon={<AppstoreAddOutlined />}
-														className="cursor-pointer"
-														onClick={() => setAssetTx(row)}
+											{!row.upcoming &&
+												row.assetAccountId !== null &&
+												row.assetAccountName && (
+													<Tooltip
+														title={translate(
+															'transactions.assetLinkedTooltip',
+															{asset: row.assetAccountName}
+														)}
 													>
-														{row.assetAccountName}
-													</Tag>
-												</Tooltip>
-											)}
-											{row.quarantined && (
+														<Tag
+															color="purple"
+															icon={<AppstoreAddOutlined />}
+															className="cursor-pointer"
+															onClick={() => setAssetTx(row)}
+														>
+															{row.assetAccountName}
+														</Tag>
+													</Tooltip>
+												)}
+											{!row.upcoming && row.quarantined && (
 												<Tag color="warning">
 													{translate('transactions.quarantined')}
 												</Tag>
@@ -476,9 +575,9 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 									align: 'right',
 									sorter: true,
 									sortOrder: columnSortOrder('amount'),
-									render: (cents: number, row: TransactionItemDto) => {
+									render: (cents: number, row) => {
 										const visual = signVisual(cents, {zeroTone: 'warning'});
-										const gain = row.realizedGainCents;
+										const gain = row.upcoming ? null : row.realizedGainCents;
 										const gainVisual = gain !== null ? signVisual(gain) : null;
 										return (
 											<div className="flex flex-col items-end gap-0.5">
@@ -517,10 +616,46 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 									key: 'category',
 									sorter: true,
 									sortOrder: columnSortOrder('category'),
-									render: (_, row) =>
-										TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(row.type) ? (
-											<Typography.Text type="secondary">—</Typography.Text>
-										) : (
+									render: (_, row) => {
+										if (row.upcoming) {
+											return row.categoryName ? (
+												<span>{row.categoryName}</span>
+											) : (
+												<Typography.Text type="secondary">
+													{translate('transactions.uncategorized')}
+												</Typography.Text>
+											);
+										}
+										if (TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(row.type)) {
+											return (
+												<Typography.Text type="secondary">—</Typography.Text>
+											);
+										}
+										if (row.goalCategoryLocked) {
+											return (
+												<Tooltip
+													title={translate('transactions.goalCategoryLockedTooltip', {
+														goal: row.goalName ?? '',
+													})}
+												>
+													<Tag icon={<LockOutlined />}>
+														{row.categoryName ?? translate('transactions.uncategorized')}
+													</Tag>
+												</Tooltip>
+											);
+										}
+										if (PATRIMONY_INCOME_TYPES.includes(row.type)) {
+											return (
+												<Tooltip
+													title={translate('transactions.patrimonyCategoryLockedTooltip')}
+												>
+													<Tag icon={<LockOutlined />}>
+														{row.categoryName ?? PATRIMONY_INCOME_CATEGORY.name}
+													</Tag>
+												</Tooltip>
+											);
+										}
+										return (
 											<Space size={4}>
 												<Select
 													size="small"
@@ -552,7 +687,8 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 													</Tooltip>
 												)}
 											</Space>
-										),
+										);
+									},
 								},
 								{
 									title: translate('transactions.type'),
@@ -565,29 +701,39 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 										text: translate(`transactions.types.${type}`),
 										value: type,
 									})),
-									render: (type: TransactionType, row) => (
-										<Select<TransactionType>
-											size="small"
-											variant="borderless"
-											className="min-w-36"
-											value={type}
-											options={TRANSACTION_TYPES.map((value) => ({
-												value,
-												label: translate(`transactions.types.${value}`),
-											}))}
-											onChange={(next) =>
-												save(
-													row.id,
-													TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(next)
-														? {type: next, categoryId: null, goalId: null}
-														: {type: next}
-												)
-											}
-											aria-label={translate('transactions.typeFor', {
-												label: row.label,
-											})}
-										/>
-									),
+									render: (type: TransactionType, row) =>
+										row.upcoming ? (
+											<Typography.Text type="secondary">
+												{translate(`transactions.types.${type}`)}
+											</Typography.Text>
+										) : (
+											<Select<TransactionType>
+												size="small"
+												variant="borderless"
+												className="min-w-36"
+												value={type}
+												options={TRANSACTION_TYPES.map((value) => ({
+													value,
+													label: translate(`transactions.types.${value}`),
+												}))}
+												onChange={(next) => {
+													save(
+														row.id,
+														TRANSACTION_TYPES_WITHOUT_CATEGORY.includes(next)
+															? {type: next, categoryId: null, goalId: null}
+															: next !== 'projet' && row.goalId !== null
+																? {type: next, goalId: null}
+																: {type: next}
+													);
+													if (next === 'projet' && row.goalId === null) {
+														setGoalTx({...row, type: 'projet'});
+													}
+												}}
+												aria-label={translate('transactions.typeFor', {
+													label: row.label,
+												})}
+											/>
+										),
 								},
 								{
 									title: translate('transactions.countedAs'),
@@ -613,7 +759,7 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 													)}
 												</Tag>
 											</Tooltip>
-											{row.recurring && (
+											{(row.upcoming || row.recurring) && (
 												<Tooltip
 													title={translate('transactions.recurringHint')}
 												>
@@ -628,93 +774,108 @@ const TransactionsPage: FunctionComponent<{readonly initialGoalId?: number}> = (
 								{
 									title: translate('transactions.origin'),
 									key: 'origin',
-									render: (_, row) => renderOriginBadge(row),
+									render: (_, row) =>
+										row.upcoming ? (
+											<Tooltip
+												title={translate('transactions.upcomingHint', {
+													cadence: translate(
+														`budget.outlook.${row.cadence}`
+													).toLowerCase(),
+												})}
+											>
+												<Tag color="geekblue" icon={<ClockCircleOutlined />}>
+													{translate('transactions.upcomingOrigin')}
+												</Tag>
+											</Tooltip>
+										) : (
+											renderOriginBadge(row)
+										),
 								},
 								{
 									title: '',
 									key: 'actions',
-									render: (_, row) => (
-										<Space size={4}>
-											{(row.goalId !== null ||
-												row.type === 'depense' ||
-												row.type === 'frais') && (
-												<Tooltip
-													title={
-														row.goalId !== null && row.goalName
-															? translate(
-																	'transactions.goalLinkedTooltip',
-																	{goal: row.goalName}
-																)
-															: translate('transactions.linkGoal')
-													}
-												>
-													<Button
-														size="small"
-														type={row.goalId !== null ? 'primary' : 'text'}
-														ghost={row.goalId !== null}
-														icon={<FlagOutlined />}
-														onClick={() => setGoalTx(row)}
-														aria-label={translate(
-															'transactions.linkGoal'
-														)}
-													/>
-												</Tooltip>
-											)}
-											{(row.assetAccountId !== null ||
-												(row.amountCents < 0 &&
-													![
-														'virement_interne',
-														'achat_titre',
-														'vente_titre',
-													].includes(row.type))) && (
-												<Tooltip
-													title={
-														row.assetAccountId !== null &&
-														row.assetAccountName
-															? translate(
-																	'transactions.assetLinkedTooltip',
-																	{asset: row.assetAccountName}
-																)
-															: translate('transactions.trackAsAsset')
-													}
-												>
-													<Button
-														size="small"
-														type={
-															row.assetAccountId !== null
-																? 'primary'
-																: 'text'
+									render: (_, row) =>
+										row.upcoming ? null : (
+											<Space size={4}>
+												{(row.goalId !== null ||
+													GOAL_LINKABLE_TRANSACTION_TYPES.includes(row.type)) && (
+													<Tooltip
+														title={
+															row.goalId !== null && row.goalName
+																? translate(
+																		'transactions.goalLinkedTooltip',
+																		{goal: row.goalName}
+																	)
+																: translate('transactions.linkGoal')
 														}
-														ghost={row.assetAccountId !== null}
-														icon={<AppstoreAddOutlined />}
-														onClick={() => setAssetTx(row)}
-														aria-label={translate(
-															'transactions.trackAsAsset'
-														)}
+													>
+														<Button
+															size="small"
+															type={row.goalId !== null ? 'primary' : 'text'}
+															ghost={row.goalId !== null}
+															icon={<FlagOutlined />}
+															onClick={() => setGoalTx(row)}
+															aria-label={translate(
+																'transactions.linkGoal'
+															)}
+														/>
+													</Tooltip>
+												)}
+												{(row.assetAccountId !== null ||
+													(row.amountCents < 0 &&
+														![
+															'virement_interne',
+															'achat_titre',
+															'vente_titre',
+														].includes(row.type))) && (
+													<Tooltip
+														title={
+															row.assetAccountId !== null &&
+															row.assetAccountName
+																? translate(
+																		'transactions.assetLinkedTooltip',
+																		{asset: row.assetAccountName}
+																	)
+																: translate('transactions.trackAsAsset')
+														}
+													>
+														<Button
+															size="small"
+															type={
+																row.assetAccountId !== null
+																	? 'primary'
+																	: 'text'
+															}
+															ghost={row.assetAccountId !== null}
+															icon={<AppstoreAddOutlined />}
+															onClick={() => setAssetTx(row)}
+															aria-label={translate(
+																'transactions.trackAsAsset'
+															)}
+														/>
+													</Tooltip>
+												)}
+												<Popconfirm
+													title={translate('transactions.deleteConfirm')}
+													okText={translate('buttons.delete')}
+													cancelText={translate('buttons.cancel')}
+													onConfirm={() =>
+														deleteTx(
+															{resource: 'transactions', id: row.id},
+															{onSuccess: feed.refetch}
+														)
+													}
+												>
+													<Button
+														size="small"
+														type="text"
+														danger
+														icon={<DeleteOutlined />}
+														aria-label={translate('buttons.delete')}
 													/>
-												</Tooltip>
-											)}
-											<Popconfirm
-												title={translate('transactions.deleteConfirm')}
-												okText={translate('buttons.delete')}
-												cancelText={translate('buttons.cancel')}
-												onConfirm={() =>
-													deleteTx(
-														{resource: 'transactions', id: row.id},
-														{onSuccess: feed.refetch}
-													)
-												}
-											>
-												<Button
-													size="small"
-													type="text"
-													danger
-													icon={<DeleteOutlined />}
-													aria-label={translate('buttons.delete')}
-												/>
-											</Popconfirm>
-										</Space>
-									),
+												</Popconfirm>
+											</Space>
+										),
 								},
 							]}
 						/>

@@ -141,29 +141,22 @@ const ReportsPage: FunctionComponent = () => {
 									<TrendValue
 										value={`${cents > 0 ? '+' : ''}${money(cents)}`}
 										tone={visual.tone}
-										trend={visual.trend}
 										strong
 									/>
 								);
 							}}
 						/>
 						<Table.Column<MonthlyReportItemDto>
-							dataIndex="balanceChangeCents"
+							dataIndex="netFlowCents"
 							align="right"
-							title={translate('reports.balanceChange')}
-							sorter={(a, b) =>
-								(a.balanceChangeCents ?? 0) - (b.balanceChangeCents ?? 0)
-							}
-							render={(cents: number | null) => {
-								if (cents === null) {
-									return <Typography.Text type="secondary">—</Typography.Text>;
-								}
+							title={translate('reports.netFlow')}
+							sorter={(a, b) => a.netFlowCents - b.netFlowCents}
+							render={(cents: number) => {
 								const visual = signVisual(cents);
 								return (
 									<TrendValue
 										value={`${cents > 0 ? '+' : ''}${money(cents)}`}
 										tone={visual.tone}
-										trend={visual.trend}
 									/>
 								);
 							}}

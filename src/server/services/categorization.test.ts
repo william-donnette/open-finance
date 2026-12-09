@@ -1,6 +1,8 @@
+import {PATRIMONY_INCOME_CATEGORY} from '@core/interfaces/finance';
 import {openDatabase, type Db} from '@server/db/client';
 import {accounts, categories, categoryRules, transactions} from '@server/db/schema';
-import {assetClassIdOf, ensureCategory, ensureInstitution, ensureReferenceData} from '@server/importers/writer';
+import {CRUD_RESOURCES} from '@server/http/resources';
+import {assetClassIdOf, autoCategoryIdForType, ensureCategory, ensureInstitution, ensureReferenceData} from '@server/importers/writer';
 import {eq} from 'drizzle-orm';
 import {categorizeGroups, isTooGenericPattern, recategorizeTransactions, uncategorizedGroups} from './categorization';
 
@@ -150,5 +152,49 @@ describe('purge des règles génériques', () => {
 		expect(db.select().from(categoryRules).all()).toHaveLength(0);
 		expect(typeOf(db, auto)).toEqual({type: 'depense', categoryId: null});
 		expect(typeOf(db, manual)).toEqual({type: 'depense', categoryId: charges});
+	});
+});
+
+describe('liens automatiques intérêts et dividendes', () => {
+	it('associe automatiquement les opérations de type intérêt et dividende à Revenus du patrimoine', () => {
+		const {db} = openDatabase(':memory:');
+		ensureReferenceData(db);
+		const bank = addAccount(db, 'banque');
+		const div = addOperation(db, {accountId: bank, date: '2026-11-18', amountCents: 1_500, label: 'DISTRIBUTION PEA', type: 'dividende'});
+		const interest = addOperation(db, {accountId: bank, date: '2026-11-19', amountCents: 2_500, label: 'COUPON ANNUEL', type: 'interet'});
+
+		const catId = autoCategoryIdForType(db, 'dividende');
+		expect(typeof catId).toBe('number');
+		expect(autoCategoryIdForType(db, 'depense', null)).toBeNull();
+
+		recategorizeTransactions(db);
+		const patrimony = db
+			.select()
+			.from(categories)
+			.where(eq(categories.name, PATRIMONY_INCOME_CATEGORY.name))
+			.get();
+		expect(patrimony).toBeDefined();
+		expect(typeOf(db, div)).toEqual({type: 'dividende', categoryId: patrimony!.id});
+		expect(typeOf(db, interest)).toEqual({type: 'interet', categoryId: patrimony!.id});
+
+		const otherCat = ensureCategory(db, {name: 'Autres revenus', group: 'revenus'});
+		expect(autoCategoryIdForType(db, 'dividende', otherCat)).toBe(patrimony!.id);
+
+		const txResource = CRUD_RESOURCES.transactions!;
+		// Modifier manuellement la catégorie d'un dividende ou intérêt est interdit
+		expect(() => txResource.update!(db, div, {categoryId: otherCat})).toThrow();
+		expect(() => txResource.update!(db, interest, {categoryId: null})).toThrow();
+
+		// Basculer une opération en dividende force Revenus du patrimoine
+		const plain = addOperation(db, {accountId: bank, date: '2026-11-20', amountCents: 500, label: 'COUPON', type: 'revenu', categoryId: otherCat});
+		txResource.update!(db, plain, {type: 'dividende'});
+		expect(typeOf(db, plain)).toEqual({type: 'dividende', categoryId: patrimony!.id});
+
+		// Les catégories système protégées ne peuvent pas être supprimées ni renommées
+		const catResource = CRUD_RESOURCES.categories!;
+		expect(typeof catResource.remove).toBe('function');
+		const removeCategory = catResource.remove as (database: Db, id: number) => void;
+		expect(() => removeCategory(db, patrimony!.id)).toThrow();
+		expect(() => catResource.update!(db, patrimony!.id, {name: 'Autre nom'})).toThrow();
 	});
 });

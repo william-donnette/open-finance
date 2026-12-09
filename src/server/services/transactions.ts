@@ -1,15 +1,17 @@
 import 'server-only';
 import {merchantKeyOf} from '@core/documents/categorize';
-import type {TransactionItemDto, TransactionsViewDto} from '@core/interfaces/api';
+import type {TransactionItemDto, TransactionsViewDto, UpcomingRecurringTransactionDto} from '@core/interfaces/api';
 import {
 	BUDGET_ROLES,
+	TRANSACTION_BREAKDOWN_KEYS,
 	TRANSACTION_TYPES,
 	type BudgetRole,
 	type CategoryGroup,
+	type TransactionBreakdownKey,
 	type TransactionType,
 } from '@core/interfaces/finance';
 import {budgetRoleOf} from '@core/metrics/budget';
-import {detectRecurring} from '@core/metrics/spending';
+import {detectRecurring, upcomingMonthRecurring} from '@core/metrics/spending';
 import type {Db} from '@server/db/client';
 import {accounts, categories, goals, transactions} from '@server/db/schema';
 import {ensureReferenceData} from '@server/importers/writer';
@@ -33,6 +35,8 @@ export interface TransactionsQuery {
 	readonly sortOrder?: SortOrder;
 	readonly limit?: number;
 	readonly offset?: number;
+	/** Date de référence AAAA-MM-JJ (tests) ; date du jour par défaut */
+	readonly today?: string;
 }
 
 const VALID_TYPES = new Set<string>(TRANSACTION_TYPES);
@@ -68,7 +72,9 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 	);
 	const documentRefs = loadDocumentRefs(db);
 	const categoryMap = new Map(db.select().from(categories).all().map((row) => [row.id, row]));
-	const goalMap = new Map(db.select({id: goals.id, name: goals.name}).from(goals).all().map((row) => [row.id, row.name]));
+	const goalMap = new Map(
+		db.select({id: goals.id, name: goals.name, categoryId: goals.categoryId}).from(goals).all().map((row) => [row.id, row])
+	);
 
 	const allRows = db
 		.select()
@@ -84,12 +90,14 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 		const categoryGroup = (category?.group as CategoryGroup | undefined) ?? null;
 		const type = row.type as TransactionType;
 		const budgetRole = budgetRoleOf(type, categoryGroup);
+		const goal = row.goalId ? goalMap.get(row.goalId) : undefined;
 		return {
 			row,
 			accountName: accountMap.get(row.accountId) ?? '',
 			categoryName: category?.name ?? null,
 			categoryGroup,
-			goalName: row.goalId ? (goalMap.get(row.goalId) ?? null) : null,
+			goalName: goal?.name ?? null,
+			goalCategoryLocked: goal ? goal.categoryId !== null : false,
 			assetAccountName: row.assetAccountId ? (accountMap.get(row.assetAccountId) ?? null) : null,
 			type,
 			budgetRole,
@@ -138,10 +146,30 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 		return true;
 	});
 
+	const today = query.today ?? new Date().toISOString().slice(0, 10);
+	const recurringCharges = detectRecurring(
+		allRows
+			.filter((row) => !row.quarantined && (row.type === 'depense' || row.type === 'frais') && row.date <= today)
+			.map((row) => ({
+				key: merchantKeyOf(row.label),
+				label: row.label.split(' · ')[0] ?? row.label,
+				date: row.date,
+				amountCents: row.amountCents,
+				accountId: row.accountId,
+				categoryId: row.categoryId,
+				type: row.type,
+			})),
+		today
+	);
+	const recurringKeys = new Set(recurringCharges.filter((charge) => charge.active).map((charge) => charge.key));
+
 	// Totaux et répartition calculés sur toute la sélection filtrée (hors doublons en quarantaine)
 	let inflowsCents = 0;
 	let outflowsCents = 0;
 	const expenseByCategory = new Map<string | null, number>();
+	const breakdownMap = new Map<TransactionBreakdownKey, {count: number; amountCents: number}>(
+		TRANSACTION_BREAKDOWN_KEYS.map((key) => [key, {count: 0, amountCents: 0}])
+	);
 	for (const entry of filtered) {
 		if (entry.row.quarantined) {
 			continue;
@@ -157,6 +185,15 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 				);
 			}
 		}
+		const breakdownKey: TransactionBreakdownKey =
+			entry.row.goalId !== null || entry.type === 'projet'
+				? 'projet'
+				: (entry.type === 'depense' || entry.type === 'frais') && recurringKeys.has(merchantKeyOf(entry.row.label))
+					? 'recurrente'
+					: entry.budgetRole;
+		const bucket = breakdownMap.get(breakdownKey)!;
+		bucket.count += 1;
+		bucket.amountCents += Math.abs(entry.row.amountCents);
 	}
 
 	const sortField = query.sortField ?? 'date';
@@ -193,17 +230,45 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 
 	// Ne charge l'historique des titres que si la page courante comporte au moins une vente
 	const saleGains = pageRows.some((entry) => entry.type === 'vente_titre') ? saleGainsByOperation(db) : null;
-	const today = new Date().toISOString().slice(0, 10);
-	const recurringKeys = new Set(
-		detectRecurring(
-			allRows
-				.filter((row) => !row.quarantined && (row.type === 'depense' || row.type === 'frais') && row.date <= today)
-				.map((row) => ({key: merchantKeyOf(row.label), label: row.label, date: row.date, amountCents: row.amountCents})),
-			today
-		)
-			.filter((charge) => charge.active)
-			.map((charge) => charge.key)
-	);
+	const allowUpcoming = (!query.origin || query.origin === 'all') && !query.goalId && !query.assetAccountId;
+	const upcomingRecurring: Array<UpcomingRecurringTransactionDto> = allowUpcoming
+		? upcomingMonthRecurring(recurringCharges, today)
+				.map((entry): UpcomingRecurringTransactionDto => {
+					const category = entry.charge.categoryId ? categoryMap.get(entry.charge.categoryId) : undefined;
+					const categoryGroup = (category?.group as CategoryGroup | undefined) ?? null;
+					const type: TransactionType = VALID_TYPES.has(entry.charge.lastType)
+						? (entry.charge.lastType as TransactionType)
+						: 'depense';
+					return {
+						key: entry.charge.key,
+						accountId: entry.charge.accountId,
+						accountName: entry.charge.accountId !== null ? (accountMap.get(entry.charge.accountId) ?? '') : '',
+						date: entry.date,
+						amountCents: entry.amountCents,
+						label: entry.charge.label,
+						categoryId: entry.charge.categoryId,
+						categoryName: category?.name ?? null,
+						type,
+						budgetRole: budgetRoleOf(type, categoryGroup),
+						cadence: entry.charge.cadence,
+					};
+				})
+				.filter((item) => {
+					if (query.accountId && item.accountId !== query.accountId) {
+						return false;
+					}
+					if (needle && !item.label.toLowerCase().includes(needle)) {
+						return false;
+					}
+					if (typeFilter && !typeFilter.has(item.type)) {
+						return false;
+					}
+					if (roleFilter && !roleFilter.has(item.budgetRole)) {
+						return false;
+					}
+					return true;
+				})
+		: [];
 
 	const items: Array<TransactionItemDto> = pageRows.map((entry) => ({
 		id: entry.row.id,
@@ -217,6 +282,7 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 		categoryGroup: entry.categoryGroup,
 		goalId: entry.row.goalId,
 		goalName: entry.goalName,
+		goalCategoryLocked: entry.goalCategoryLocked,
 		assetAccountId: entry.row.assetAccountId,
 		assetAccountName: entry.assetAccountName,
 		categoryOrigin: entry.row.categoryOrigin === 'utilisateur' ? 'utilisateur' : 'auto',
@@ -234,6 +300,7 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 
 	return {
 		items,
+		upcomingRecurring,
 		total: filtered.length,
 		documentCount,
 		manualCount,
@@ -242,5 +309,10 @@ export const getTransactionsView = (db: Db, query: TransactionsQuery = {}): Tran
 		expensesByCategory: [...expenseByCategory.entries()]
 			.map(([name, amountCents]) => ({name, amountCents}))
 			.sort((a, b) => b.amountCents - a.amountCents),
+		breakdown: TRANSACTION_BREAKDOWN_KEYS.map((key) => ({
+			key,
+			count: breakdownMap.get(key)!.count,
+			amountCents: breakdownMap.get(key)!.amountCents,
+		})),
 	};
 };

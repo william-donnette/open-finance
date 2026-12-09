@@ -81,7 +81,7 @@ export interface FinanceData {
 	readonly actuals: Array<{month: string; categoryId: number; actualCents: number}>;
 	/** Dépenses ponctuelles prévues (voyage, cadeaux, travaux) */
 	readonly plannedExpenses: Array<{id: number; name: string; month: string; amountCents: number; categoryId: number | null; note: string | null}>;
-	readonly goals: Array<GoalInput & {description: string | null; accountIds: Array<number>}>;
+	readonly goals: Array<GoalInput & {description: string | null; accountIds: Array<number>; categoryId: number | null}>;
 	readonly profile: FinanceProfile;
 	/** Devises sans taux de change connu : leurs montants sont comptés tels quels */
 	readonly unconvertedCurrencies: ReadonlyArray<string>;
@@ -350,6 +350,7 @@ export const loadFinanceData = (db: Db): FinanceData => {
 			accountIds: row.accountIds,
 			assumedReturn: row.assumedReturn,
 			savingsSource: (row.savingsSource === 'patrimoine' ? 'patrimoine' : 'projets') as GoalSavingsSource,
+			categoryId: row.categoryId ?? null,
 		})),
 		profile: {
 			...profileRow,

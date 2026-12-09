@@ -15,12 +15,14 @@ describe('rapports mensuels', () => {
 		const months = listMonthlyReports(db, TODAY);
 		expect(months.length).toBeGreaterThan(12);
 		expect(months[0]?.month).toBe('2026-12');
+		expect(months[0]?.netFlowCents).toBe((months[0]?.inflowsCents ?? 0) - (months[0]?.outflowsCents ?? 0));
 
 		const report = getMonthlyReport(db, '2026-11', TODAY);
 		expect(report.month).toBe('2026-11');
 		expect(report.html).toContain('<!DOCTYPE html>');
 		expect(report.html).toContain('2026');
 		expect(report.html).toContain('Patrimoine');
+		expect(report.html).toContain('Variation du patrimoine brut');
 	});
 
 	it('renvoie une liste vide sans données et rejette un mois invalide', () => {

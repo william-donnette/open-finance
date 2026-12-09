@@ -1,10 +1,10 @@
-import {DeleteOutlined, MergeCellsOutlined, PlusOutlined} from '@ant-design/icons';
+import {DeleteOutlined, LockOutlined, MergeCellsOutlined, PlusOutlined} from '@ant-design/icons';
 import {useAction} from '@core/hooks/useAction';
-import {CATEGORY_GROUPS, type CategoryGroup} from '@core/interfaces/finance';
+import {CATEGORY_GROUPS, isProtectedCategoryName, type CategoryGroup} from '@core/interfaces/finance';
 import {useTable} from '@refinedev/antd';
 import {useCreate, useDelete, useTranslate, useUpdate} from '@refinedev/core';
 import {compareText} from '@ui/table-sorters';
-import {Button, Form, Input, Popconfirm, Popover, Select, Space, Table, Typography} from 'antd';
+import {Button, Form, Input, Popconfirm, Popover, Select, Space, Table, Tag, Tooltip, Typography} from 'antd';
 import {useState, type FunctionComponent} from 'react';
 
 interface CategoryRow {
@@ -121,20 +121,31 @@ const CategoriesTable: FunctionComponent = () => {
 					dataIndex="name"
 					title={translate('categories.name')}
 					sorter={(a, b) => compareText(a.name, b.name)}
-					render={(value: string, row) => (
-						<Input
-							key={`${row.id}-${value}`}
-							size="small"
-							defaultValue={value}
-							onBlur={(event) => {
-								const next = event.target.value.trim();
-								if (next && next !== value) {
-									save(row, {name: next});
-								}
-							}}
-							aria-label={translate('categories.name')}
-						/>
-					)}
+					render={(value: string, row) => {
+						const locked = isProtectedCategoryName(value);
+						return (
+							<Space size={6} className="w-full">
+								<Input
+									key={`${row.id}-${value}`}
+									size="small"
+									defaultValue={value}
+									disabled={locked}
+									onBlur={(event) => {
+										const next = event.target.value.trim();
+										if (!locked && next && next !== value) {
+											save(row, {name: next});
+										}
+									}}
+									aria-label={translate('categories.name')}
+								/>
+								{locked && (
+									<Tooltip title={translate('categories.protectedHint')}>
+										<Tag icon={<LockOutlined />}>{translate('categories.protectedBadge')}</Tag>
+									</Tooltip>
+								)}
+							</Space>
+						);
+					}}
 				/>
 				<Table.Column<CategoryRow>
 					dataIndex="group"
@@ -150,6 +161,7 @@ const CategoriesTable: FunctionComponent = () => {
 							size="small"
 							className="min-w-44"
 							defaultValue={value}
+							disabled={isProtectedCategoryName(row.name)}
 							options={groupOptions}
 							onChange={(next) => save(row, {group: next})}
 							aria-label={translate('categories.group')}
@@ -159,8 +171,13 @@ const CategoriesTable: FunctionComponent = () => {
 				<Table.Column<CategoryRow>
 					key="actions"
 					align="right"
-					render={(_, row) => (
-						<Space size={4}>
+					render={(_, row) =>
+						isProtectedCategoryName(row.name) ? (
+							<Tooltip title={translate('categories.protectedHint')}>
+								<LockOutlined className="text-gray-400" />
+							</Tooltip>
+						) : (
+							<Space size={4}>
 							<Popover
 								trigger="click"
 								title={translate('categories.mergeTitle', {name: row.name})}
@@ -226,9 +243,10 @@ const CategoriesTable: FunctionComponent = () => {
 									icon={<DeleteOutlined />}
 									aria-label={translate('buttons.delete')}
 								/>
-							</Popconfirm>
-						</Space>
-					)}
+								</Popconfirm>
+							</Space>
+						)
+					}
 				/>
 			</Table>
 		</Space>

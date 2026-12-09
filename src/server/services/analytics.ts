@@ -12,7 +12,7 @@ import type {
 	OverviewDto,
 	PatrimonyDto,
 } from '@core/interfaces/api';
-import {NON_INVESTED_ASSET_CLASSES, YIELD_TRANSACTION_TYPES, type AssetClassCode, type CategoryGroup, type SpendingGroup} from '@core/interfaces/finance';
+import {EXPENSE_TRANSACTION_TYPES, NON_INVESTED_ASSET_CLASSES, YIELD_TRANSACTION_TYPES, type AssetClassCode, type CategoryGroup, type SpendingGroup} from '@core/interfaces/finance';
 import {accountIncomeCents, bestAccountByClass, calendarYearIncome, classMonthlyGains, type BestAccount} from '@core/metrics/account-interest';
 import {
 	applyAutoSavingsPlan,
@@ -354,6 +354,7 @@ export const getGoals = (data: FinanceData, today: DateTime): GoalsDto => {
 		])
 	);
 	const spentByGoal = summarizeGoalTransactions(data.transactions);
+	const categoryNameById = new Map(data.categories.map((category) => [category.id, category.name]));
 	const plans = planGoals({
 		goals: data.goals.map((goal) => ({
 			...goal,
@@ -390,6 +391,8 @@ export const getGoals = (data: FinanceData, today: DateTime): GoalsDto => {
 				description: goal.description,
 				spentCents: spentSummary.spentCents,
 				linkedTransactionCount: spentSummary.linkedTransactionCount,
+				categoryId: goal.categoryId,
+				categoryName: goal.categoryId !== null ? (categoryNameById.get(goal.categoryId) ?? null) : null,
 			};
 		}),
 		accounts: [...activeAccountById.values()]
@@ -625,7 +628,7 @@ export const getBudget = (data: FinanceData, month: MonthKey, today: DateTime): 
 					(t) =>
 						monthOf(t.date) === month &&
 						t.categoryId !== null &&
-						(['depense', 'frais', 'revenu', ...YIELD_TRANSACTION_TYPES].includes(t.type) ||
+						([...EXPENSE_TRANSACTION_TYPES, 'revenu', ...YIELD_TRANSACTION_TYPES].includes(t.type) ||
 							(['achat_titre', 'vente_titre', 'versement', 'retrait'].includes(t.type) && savingsIds.has(t.categoryId)))
 				)
 				.map((t) => {
@@ -637,7 +640,7 @@ export const getBudget = (data: FinanceData, month: MonthKey, today: DateTime): 
 					if (t.type === 'vente_titre' || t.type === 'retrait') {
 						return {categoryId, amountCents: -Math.abs(t.amountCents)};
 					}
-					if (savingsIds.has(categoryId) && (t.type === 'depense' || t.type === 'frais')) {
+					if (savingsIds.has(categoryId) && EXPENSE_TRANSACTION_TYPES.includes(t.type)) {
 						return {categoryId, amountCents: -t.amountCents};
 					}
 					return {categoryId, amountCents: Math.abs(t.amountCents)};

@@ -1,7 +1,8 @@
+import {PATRIMONY_INCOME_CATEGORY, PROTECTED_CATEGORY_NAMES} from '@core/interfaces/finance';
 import {openDatabase} from '@server/db/client';
 import {accounts, categories, goals, profile} from '@server/db/schema';
 import {seedDemo} from '@server/importers/seed-demo';
-import {ensureReferenceData} from '@server/importers/writer';
+import {ensureCategory, ensureReferenceData} from '@server/importers/writer';
 import {getDebts, getPatrimony} from './analytics';
 import {applyMonthBudgetLines, applyTemplateLines, getBudgetTemplateView, resetMonthBudgetToDefault, saveMonthAsDefaultBudget} from './budget-templates';
 import {mergeCategory} from './categories';
@@ -59,6 +60,10 @@ describe('services budgétaires, gains, catégories et valorisations', () => {
 		expect(() => mergeCategory(db, {fromId: extra.id, toId: extra.id})).toThrow();
 		expect(() => mergeCategory(db, {fromId: extra.id, toId: idB})).not.toThrow();
 		expect(db.select().from(categories).where(eq(categories.id, extra.id)).get()).toBeUndefined();
+
+		const protectedId = ensureCategory(db, PATRIMONY_INCOME_CATEGORY);
+		expect(PROTECTED_CATEGORY_NAMES).toContain(PATRIMONY_INCOME_CATEGORY.name);
+		expect(() => mergeCategory(db, {fromId: protectedId, toId: idB})).toThrow('catégorie système');
 	});
 
 	it('enregistre une valorisation manuelle et demande confirmation au-delà de 20 %', () => {

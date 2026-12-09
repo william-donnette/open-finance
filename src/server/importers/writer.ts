@@ -1,5 +1,5 @@
 import 'server-only';
-import {SOURCE_RANK, type SourceKind} from '@core/interfaces/finance';
+import {PATRIMONY_INCOME_CATEGORY, PATRIMONY_INCOME_TYPES, SOURCE_RANK, type SourceKind, type TransactionType} from '@core/interfaces/finance';
 import type {Db, Tx} from '@server/db/client';
 import {
 	accounts,
@@ -10,8 +10,9 @@ import {
 	loans,
 	loanSnapshots,
 	profile,
+	transactions,
 } from '@server/db/schema';
-import {and, eq} from 'drizzle-orm';
+import {and, eq, inArray, isNotNull} from 'drizzle-orm';
 import {createHash} from 'node:crypto';
 import {ASSET_CLASS_DEFAULTS, DEFAULT_CATEGORIES, type CategoryMapping} from './account-catalog';
 
@@ -48,6 +49,16 @@ export const mergeReports = (a: ImportReport, b: ImportReport): ImportReport => 
 export const sourceIdOf = (...parts: ReadonlyArray<string | number | null>): string =>
 	createHash('sha256').update(parts.map((part) => String(part ?? '')).join('|')).digest('hex').slice(0, 32);
 
+/** Associe automatiquement « Revenus du patrimoine » aux types `interet` et `dividende` (obligatoire et non surchargeable). */
+export const autoCategoryIdForType = (
+	db: Db | Tx,
+	type: string,
+	categoryId?: number | null
+): number | null | undefined =>
+	PATRIMONY_INCOME_TYPES.includes(type as TransactionType)
+		? ensureCategory(db, PATRIMONY_INCOME_CATEGORY)
+		: categoryId;
+
 /** Écart toléré entre deux sources avant de signaler un conflit : 1 €. */
 const CONFLICT_TOLERANCE_CENTS = 100;
 
@@ -77,6 +88,31 @@ export const ensureReferenceData = (db: Db | Tx): void => {
 		}
 		// Suivi des cours actif dès le départ (identifiants publics seulement) ; désactivable dans les paramètres
 		tx.insert(profile).values({id: 1, marketDataEnabled: true}).onConflictDoNothing().run();
+		// Renomme « Restaurants » en « Restaurants/Bar » si la catégorie existe déjà sous l'ancien nom
+		const oldRestaurantCat = tx.select({id: categories.id}).from(categories).where(eq(categories.name, 'Restaurants')).get();
+		const newRestaurantCat = tx.select({id: categories.id}).from(categories).where(eq(categories.name, 'Restaurants/Bar')).get();
+		if (oldRestaurantCat && !newRestaurantCat) {
+			tx.update(categories).set({name: 'Restaurants/Bar'}).where(eq(categories.id, oldRestaurantCat.id)).run();
+		}
+		// Les opérations rattachées à un projet passent automatiquement en type « projet »
+		tx.update(transactions)
+			.set({type: 'projet'})
+			.where(and(isNotNull(transactions.goalId), inArray(transactions.type, ['depense', 'frais'])))
+			.run();
+		// Les intérêts et dividendes sont obligatoirement liés à « Revenus du patrimoine »
+		const hasPatrimonyIncome = tx
+			.select({id: transactions.id})
+			.from(transactions)
+			.where(inArray(transactions.type, [...PATRIMONY_INCOME_TYPES]))
+			.limit(1)
+			.get();
+		if (hasPatrimonyIncome) {
+			const patrimonyId = ensureCategory(tx, PATRIMONY_INCOME_CATEGORY);
+			tx.update(transactions)
+				.set({categoryId: patrimonyId})
+				.where(inArray(transactions.type, [...PATRIMONY_INCOME_TYPES]))
+				.run();
+		}
 	});
 };
 

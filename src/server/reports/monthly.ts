@@ -22,7 +22,9 @@ import {DateTime} from 'luxon';
 const money = new Intl.NumberFormat('fr-FR', {style: 'currency', currency: 'EUR'});
 const percent = new Intl.NumberFormat('fr-FR', {style: 'percent', maximumFractionDigits: 1});
 const signedMoney = new Intl.NumberFormat('fr-FR', {style: 'currency', currency: 'EUR', maximumFractionDigits: 0, signDisplay: 'exceptZero'});
+const signedEur = new Intl.NumberFormat('fr-FR', {style: 'currency', currency: 'EUR', signDisplay: 'exceptZero'});
 const eurDelta = (cents: number): string => signedMoney.format(normalizeZero(cents / 100, 0));
+const eurSigned = (cents: number | null): string => (cents === null ? '—' : signedEur.format(normalizeZero(cents / 100, 2)));
 const eur = (cents: number | null): string => (cents === null ? '—' : money.format(normalizeZero(cents / 100, 2)));
 const pct = (value: number | null): string => (value === null ? '—' : percent.format(normalizeZero(value * 100, 1) / 100));
 
@@ -68,6 +70,8 @@ export interface ReportContent {
 	readonly savingsFlows: MonthSavingsFlows;
 	/** Gains réellement reçus dans le mois ; `null` pour un mois futur */
 	readonly gains: MonthGainsDto | null;
+	/** Variation du total des soldes bruts sur le mois ; `null` sans mois précédent */
+	readonly balanceChangeCents: number | null;
 	/** Date des chiffres de situation (fin du mois pour un rapport d'un mois passé) */
 	readonly asOf: string;
 	readonly generatedAt: string;
@@ -123,7 +127,7 @@ const renderReview = (review: BudgetReview | null, adjustments: ReadonlyArray<Pl
 		tips.push(`Épargne versée ${eur(review.actualSavingsCents)} pour ${eur(review.plannedSavingsCents)} prévus : programmez un virement automatique en début de mois.`);
 	}
 	if (review.verdict === 'economies') {
-		tips.push(`Les ${eur(-review.spendingGapCents)} non dépensés peuvent rejoindre votre épargne de précaution ou vos objectifs.`);
+		tips.push(`Les ${eur(-review.spendingGapCents)} non dépensés peuvent rejoindre votre épargne de précaution ou vos projets.`);
 	}
 	return `<section class="section"><h2>Bilan du mois <span class="badge health-${verdict.tone}">${verdict.label}</span></h2>
 <p>${headline}</p>
@@ -290,6 +294,7 @@ export const renderReportHtml = ({
 	flows,
 	savingsFlows,
 	gains,
+	balanceChangeCents,
 	asOf,
 	generatedAt,
 }: ReportContent): string => {
@@ -369,6 +374,7 @@ ul{margin:6px 0 0;padding-left:18px}li{margin:4px 0}
 <div class="kpis">
 <div class="kpi kpi-bleu"><span>Patrimoine net</span><strong>${eur(overview.netWorth.netCents)}</strong></div>
 <div class="kpi"><span>Patrimoine brut</span><strong>${eur(overview.netWorth.grossCents)}</strong></div>
+<div class="kpi ${balanceChangeCents === null ? '' : balanceChangeCents >= 0 ? 'kpi-vert' : 'kpi-rouge'}"><span>Variation du patrimoine brut</span><strong>${eurSigned(balanceChangeCents)}</strong></div>
 <div class="kpi ${overview.savingsRate12m !== null && overview.savingsRate12m >= 0.15 ? 'kpi-vert' : 'kpi-orange'}"><span>Taux d'épargne (12 mois)</span><strong>${pct(overview.savingsRate12m)}</strong></div>
 <div class="kpi"><span>Épargne de précaution</span><strong>${overview.emergency.months === null ? '—' : `${normalizeZero(overview.emergency.months, 1).toFixed(1)} mois`}</strong></div>
 <div class="kpi kpi-bleu"><span>Indépendance financière</span><strong>${pct(overview.fi.progress)}</strong></div>
@@ -386,10 +392,10 @@ ${renderOutlook(insights)}
 ${spendingRows ? `<h3>Dépenses par catégorie</h3><table><thead><tr><th>Catégorie</th><th class="num">Prévu</th><th class="num">Réalisé</th><th class="num">Écart</th></tr></thead><tbody>${spendingRows}</tbody></table>` : '<p class="muted">Pas de dépense catégorisée pour ce mois.</p>'}
 ${savingsRows ? `<h3>Épargne et investissements</h3><table><thead><tr><th>Poste</th><th class="num">Prévu</th><th class="num">Versé / investi</th><th class="num">Écart</th></tr></thead><tbody>${savingsRows}</tbody></table>` : ''}</section>
 ${renderDebts(debts)}
-<section class="section"><h2>Objectifs</h2>
-${reachedThisMonth.length ? `<div class="callout-success"><strong>✓ Objectifs atteints ce mois-ci :</strong> ${reachedThisMonth.map((g) => `<strong>${escapeHtml(g.name)}</strong> (${g.linkedTransactionCount > 0 ? `${eur(g.spentCents)} dépensés / ` : ''}cible ${eur(g.targetCents)})`).join(' · ')}.</div>` : ''}
-${activeGoalRows ? `<table><thead><tr><th>Objectif</th><th>Épargne</th><th class="num">Cible</th><th class="num">Dépensé</th><th>Échéance</th><th>Progression</th><th class="num">Effort/mois</th><th>Statut</th></tr></thead><tbody>${activeGoalRows}</tbody></table>` : '<p class="muted">Aucun objectif en cours à cette échéance.</p>'}
-${pastGoalRows ? `<details class="muted" style="margin-top:12px"><summary style="cursor:pointer;font-weight:500">Objectifs passés ou déjà atteints (${pastGoals.length})</summary><table style="margin-top:8px"><thead><tr><th>Objectif</th><th>Épargne</th><th class="num">Cible</th><th class="num">Dépensé</th><th>Échéance</th><th>Progression</th><th class="num">Effort/mois</th><th>Statut</th></tr></thead><tbody>${pastGoalRows}</tbody></table></details>` : ''}</section>
+<section class="section"><h2>Mes projets</h2>
+${reachedThisMonth.length ? `<div class="callout-success"><strong>✓ Projets atteints ce mois-ci :</strong> ${reachedThisMonth.map((g) => `<strong>${escapeHtml(g.name)}</strong> (${g.linkedTransactionCount > 0 ? `${eur(g.spentCents)} dépensés / ` : ''}cible ${eur(g.targetCents)})`).join(' · ')}.</div>` : ''}
+${activeGoalRows ? `<table><thead><tr><th>Projet</th><th>Épargne</th><th class="num">Cible</th><th class="num">Dépensé</th><th>Échéance</th><th>Progression</th><th class="num">Effort/mois</th><th>Statut</th></tr></thead><tbody>${activeGoalRows}</tbody></table>` : '<p class="muted">Aucun projet en cours à cette échéance.</p>'}
+${pastGoalRows ? `<details class="muted" style="margin-top:12px"><summary style="cursor:pointer;font-weight:500">Projets passés ou déjà atteints (${pastGoals.length})</summary><table style="margin-top:8px"><thead><tr><th>Projet</th><th>Épargne</th><th class="num">Cible</th><th class="num">Dépensé</th><th>Échéance</th><th>Progression</th><th class="num">Effort/mois</th><th>Statut</th></tr></thead><tbody>${pastGoalRows}</tbody></table></details>` : ''}</section>
 <p class="muted footer-note">Ce rapport propose des pistes, pas un conseil financier réglementé ; vérifiez la fiscalité selon votre situation.</p>
 </body></html>`;
 };
@@ -442,6 +448,15 @@ const buildReportContent = (db: Db, reportMonth: string, today: DateTime): Repor
 	const {review, adjustments, historyMonths} = budgetReviewOf(data, reportMonth, budget, today);
 	const groupOf = new Map(data.categories.map((c) => [c.id, c.group]));
 	const savingsContext = savingsContextOf(data);
+	const balanceChangeCents =
+		monthlyBalanceChanges(
+			netWorthEvolution({
+				accounts: data.accounts,
+				balances: data.balances,
+				debts: data.debts,
+				months: [addMonths(reportMonth, -1), reportMonth],
+			})
+		)[1]?.changeCents ?? null;
 	return {
 		month: reportMonth,
 		overview: getOverview(data, asOf, healthSummary),
@@ -453,6 +468,7 @@ const buildReportContent = (db: Db, reportMonth: string, today: DateTime): Repor
 		debts: getDebts(data, asOf),
 		insights: getBudgetInsights(data, reportMonth, today),
 		gains: getGains(db, Number(reportMonth.slice(0, 4)), today).months.find((m) => m.month === reportMonth) ?? null,
+		balanceChangeCents,
 		flows: monthFlowsByRole(data.transactions, reportMonth, (id) => (id === null ? null : (groupOf.get(id) ?? null))),
 		savingsFlows: monthSavingsFlows({transactions: data.transactions, month: reportMonth, ...savingsContext}),
 		asOf: asOf.toISODate() ?? '',
@@ -511,6 +527,7 @@ export const listMonthlyReports = (db: Db, today: DateTime = DateTime.now()): Ar
 				incomeCents: budget.incomeCents,
 				inflowsCents,
 				outflowsCents,
+				netFlowCents: inflowsCents - outflowsCents,
 				savingsInCents: savings.inCents,
 				savingsOutCents: savings.outCents,
 				savingsNetCents: savings.netCents,

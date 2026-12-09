@@ -54,13 +54,14 @@ Le menu **Fichier** ouvre ces dossiers et affiche la **phrase de passe des sauve
   - **Patrimoine (`/patrimony`, `/patrimony/[code]`)** : rendement brut/net et TRI annualisé face à l'espéré, allocation actuelle vs cible adaptée au profil et limitée aux classes d'actifs activées, conseils patrimoniaux (précaution, diversification ETF, discipline anti-FOMO, pistes d'allègement/réinvestissement) et projection à long terme ;
   - **Positions (`/positions`)** : détail des titres détenus, quantité, prix de revient, valorisation marché optionnelle et plus-values latentes ;
   - **Gains (`/interests`)** : suivi par mois et par provenance des gains réellement perçus (intérêts, dividendes, saveback, cashback, parrainage, primes).
-- **Mon Profil** :
-  - **Mes informations (`/settings?tab=profile`)** : profil de risque, foyer, âge, horizon d'investissement et validation des propositions soumises par l'assistant ;
-  - **Objectifs (`/goals`)** : objectifs financiers reliés aux comptes et aux dépenses, simulation d'effort d'épargne et validation des propositions ;
-  - **Mes documents (`/documents`)** : dépôt par glisser-déposer (PDF, CSV, XLSX, pièces archivées : avis d'impôt, fiches de paie, IFU), lecteur contrôlé au centime par les propres totaux du relevé et intégration idempotente (`document_id`).
+- **Mes projets (`/goals`)** : projets financiers reliés aux comptes et aux dépenses, simulation d'effort d'épargne et validation des propositions ;
+- **Mes données** :
+  - **Mon profil (`/settings?tab=profile`)** : profil de risque, foyer, âge, horizon d'investissement et validation des propositions soumises par l'assistant ;
+  - **Mes documents (`/documents`)** : dépôt par glisser-déposer (PDF, CSV, XLSX, pièces archivées : avis d'impôt, fiches de paie, IFU), lecteur contrôlé au centime par les propres totaux du relevé et intégration idempotente (`document_id`) ;
+  - **Santé des données (`/data-health`)** : couverture documentaire par compte et contrôles de cohérence ;
+  - **Transactions suspectes (`/suspicious-transactions`)** : détection automatique (doublons probables, montants inhabituels, frais bancaires, virements non appariés, dates incohérentes) et signalement manuel avec validation ou reclassement.
 - **Paramètres & Serveur MCP** :
   - **Paramètres (`/settings`)** : suivi optionnel des cours/devises, gestion des **classes d'actifs activables/désactivables** (`?tab=asset-classes`), **catégories** (`?tab=categories`), export/réimport complet CSV & JSON et sauvegardes chiffrées `.ofbak` AES-256-GCM (`?tab=backup`) ;
-  - **Santé des données (`/data-health`)** : couverture documentaire par compte et contrôles de cohérence ;
   - **Serveur MCP (`/api/mcp`, `/settings?tab=mcp`)** : accès sécurisé par clés d'API hachées (portée lecture ou écriture) avec journal d'audit complet. Lors de la connexion, le serveur guide l'assistant externe pour poser des questions sur vos objectifs, analyser/catégoriser/rattacher vos transactions avec discernement, mettre à jour vos budgets (y compris mémoriser vos dépenses futures via `add_planned_expense` / `update_planned_expense`) et formuler des conseils généraux et personnalisés à votre situation (les changements d'objectifs et de profil restent soumis à validation dans l'application).
 
 ---

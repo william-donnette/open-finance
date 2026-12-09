@@ -37,6 +37,7 @@ import type {
 	ProposalKind,
 	ProposalStatus,
 	RiskTolerance,
+	TransactionBreakdownKey,
 	TransactionType,
 } from './finance';
 
@@ -342,6 +343,9 @@ export interface GoalPlanDto extends GoalInput, GoalPlan {
 	readonly spentCents: number;
 	/** Nombre d'opérations rattachées à cet objectif */
 	readonly linkedTransactionCount: number;
+	/** Catégorie imposée aux dépenses rattachées à ce projet, le cas échéant */
+	readonly categoryId: number | null;
+	readonly categoryName: string | null;
 }
 
 export interface GoalsDto {
@@ -479,6 +483,8 @@ export interface TransactionItemDto {
 	readonly categoryGroup: CategoryGroup | null;
 	readonly goalId: number | null;
 	readonly goalName: string | null;
+	/** Vrai lorsque la transaction est rattachée à un projet qui impose sa catégorie */
+	readonly goalCategoryLocked?: boolean;
 	readonly assetAccountId: number | null;
 	readonly assetAccountName: string | null;
 	/** `utilisateur` : catégorie ou type corrigé à la main, jamais recalculé ; `auto` : posé par les règles */
@@ -497,8 +503,71 @@ export interface TransactionItemDto {
 	readonly document: DocumentRefDto | null;
 }
 
+/** Future transaction prévue dans le mois en cours, déduite d'un prélèvement récurrent actif. */
+export interface UpcomingRecurringTransactionDto {
+	readonly key: string;
+	readonly accountId: number | null;
+	readonly accountName: string;
+	readonly date: string;
+	readonly amountCents: number;
+	readonly label: string;
+	readonly categoryId: number | null;
+	readonly categoryName: string | null;
+	readonly type: TransactionType;
+	readonly budgetRole: BudgetRole;
+	readonly cadence: 'mensuel' | 'annuel';
+}
+
+/** Motif d'un signalement automatique ou manuel sur une opération. */
+export type SuspiciousReason =
+	| 'doublon'
+	| 'montant_inhabituel'
+	| 'frais_eleves'
+	| 'virement_non_apparie'
+	| 'date_future'
+	| 'signalement_manuel';
+
+/** Transaction suspecte à vérifier (détectée automatiquement ou signalée manuellement). */
+export interface SuspiciousTransactionItemDto {
+	readonly id: number;
+	readonly accountId: number;
+	readonly accountName: string;
+	readonly date: string;
+	readonly amountCents: number;
+	readonly label: string;
+	readonly categoryId: number | null;
+	readonly categoryName: string | null;
+	readonly type: TransactionType;
+	readonly quarantined: boolean;
+	readonly reason: SuspiciousReason;
+	readonly severity: AlertSeverity;
+	readonly detail: string;
+	readonly note: string | null;
+	readonly reviewStatus: 'a_verifier' | 'verifiee';
+	readonly manualFlag: boolean;
+}
+
+/** Réponse de `/api/metrics/suspicious-transactions`. */
+export interface SuspiciousTransactionsDto {
+	readonly items: ReadonlyArray<SuspiciousTransactionItemDto>;
+	readonly pendingCount: number;
+	readonly verifiedCount: number;
+	readonly duplicateCount: number;
+	readonly pendingAmountCents: number;
+	/** Opérations récentes non encore signalées, pour signalement manuel rapide */
+	readonly flaggableTransactions: ReadonlyArray<{
+		readonly id: number;
+		readonly accountName: string;
+		readonly date: string;
+		readonly amountCents: number;
+		readonly label: string;
+	}>;
+}
+
 export interface TransactionsViewDto {
 	readonly items: ReadonlyArray<TransactionItemDto>;
+	/** Futures échéances récurrentes encore à venir dans le mois en cours (hors totaux réalisés) */
+	readonly upcomingRecurring: ReadonlyArray<UpcomingRecurringTransactionDto>;
 	readonly total: number;
 	readonly documentCount: number;
 	readonly manualCount: number;
@@ -508,6 +577,8 @@ export interface TransactionsViewDto {
 	readonly outflowsCents: number;
 	/** Dépenses par catégorie sur l'ensemble de la sélection filtrée (`name: null` pour sans catégorie) */
 	readonly expensesByCategory: ReadonlyArray<{readonly name: string | null; readonly amountCents: number}>;
+	/** Répartition globale sans double comptage (dépenses courantes, récurrentes, projets, épargne, revenus, gains, virements) */
+	readonly breakdown: ReadonlyArray<{readonly key: TransactionBreakdownKey; readonly count: number; readonly amountCents: number}>;
 }
 
 /** Bilan d'un import complet CSV (aperçu ou écriture). */
@@ -546,6 +617,8 @@ export interface MonthlyReportItemDto {
 	readonly inflowsCents: number;
 	/** Total des sorties enregistrées sur les comptes ce mois-ci (montant positif) */
 	readonly outflowsCents: number;
+	/** Solde des flux du mois (`inflowsCents − outflowsCents`) */
+	readonly netFlowCents: number;
 	/** Somme entrée en épargne / placements dans le mois */
 	readonly savingsInCents: number;
 	/** Somme sortie d'épargne / placements dans le mois */
