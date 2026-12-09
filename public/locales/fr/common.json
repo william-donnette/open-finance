@@ -266,6 +266,8 @@
 		"savingsRate": "Taux d'épargne",
 		"rateTargetHint": "Cible {{target}}",
 		"lines": "Prévu et réel par catégorie",
+		"showZero_one": "Afficher {{count}} catégorie à 0",
+		"showZero_other": "Afficher {{count}} catégories à 0",
 		"category": "Catégorie",
 		"group": "Groupe",
 		"planned": "Prévu",

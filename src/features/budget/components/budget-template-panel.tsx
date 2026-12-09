@@ -11,8 +11,9 @@ import PageState from '@ui/page-state';
 import PieDistributionChart, {type PieSliceItem} from '@ui/pie-distribution-chart';
 import {compareText} from '@ui/table-sorters';
 import BudgetSuggestedCell from '@features/budget/components/budget-suggested-cell';
+import ShowZeroSwitch from '@features/budget/components/show-zero-switch';
 import {Alert, Button, Card, Col, Form, Input, InputNumber, Row, Select, Space, Table, Tag} from 'antd';
-import type {FunctionComponent} from 'react';
+import {useState, type FunctionComponent} from 'react';
 
 interface BudgetTemplatePanelProps {
 	onUpdated: () => void;
@@ -39,8 +40,11 @@ const BudgetTemplatePanel: FunctionComponent<BudgetTemplatePanelProps> = ({onUpd
 	const {mutate: saveTemplate} = useCreate();
 	const {mutate: createCategory, mutation: categoryMutation} = useCreate();
 	const [form] = Form.useForm<NewCategoryForm>();
+	const [showZero, setShowZero] = useState(false);
 
 	const lines = template.data ?? [];
+	const zeroCount = lines.filter((line) => line.plannedCents === 0).length;
+	const displayedLines = showZero ? lines : lines.filter((line) => line.plannedCents !== 0);
 	const suggested = new Map((suggestion.data?.lines ?? []).map((line) => [line.categoryId, line]));
 	const plannedIncomeCents = lines.filter((l) => l.group === 'revenus').reduce((sum, l) => sum + l.plannedCents, 0);
 	const plannedExpensesCents = lines.filter((l) => EXPENSE_GROUPS.includes(l.group)).reduce((sum, l) => sum + l.plannedCents, 0);
@@ -107,6 +111,7 @@ const BudgetTemplatePanel: FunctionComponent<BudgetTemplatePanelProps> = ({onUpd
 							{onSuccess: finish}
 						);
 					} else {
+						setShowZero(true);
 						finish();
 					}
 				},
@@ -177,12 +182,16 @@ const BudgetTemplatePanel: FunctionComponent<BudgetTemplatePanelProps> = ({onUpd
 
 				<Row gutter={[16, 16]}>
 					<Col xs={24} xl={15}>
-						<Card size="small" title={translate('budget.templateTitle')}>
+						<Card
+							size="small"
+							title={translate('budget.templateTitle')}
+							extra={<ShowZeroSwitch hiddenCount={zeroCount} checked={showZero} onChange={setShowZero} />}
+						>
 							<Table<BudgetTemplateLineDto>
 								size="small"
 								rowKey="categoryId"
 								pagination={false}
-								dataSource={[...lines]}
+								dataSource={[...displayedLines]}
 								columns={[
 									{title: translate('budget.category'), dataIndex: 'categoryName', sorter: (a, b) => compareText(a.categoryName, b.categoryName)},
 									{

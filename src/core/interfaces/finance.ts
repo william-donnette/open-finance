@@ -134,15 +134,44 @@ export const PATRIMONY_INCOME_TYPES: ReadonlyArray<TransactionType> = ['interet'
 /** Catégorie associée automatiquement aux intérêts et dividendes. */
 export const PATRIMONY_INCOME_CATEGORY = {name: 'Revenus du patrimoine', group: 'revenus'} as const;
 
+export const CATEGORY_GROUPS = ['besoins', 'envies', 'epargne', 'revenus', 'remboursements'] as const;
+export type CategoryGroup = (typeof CATEGORY_GROUPS)[number];
+
 /** Catégories système nécessaires aux règles automatiques et calculs : non supprimables ni renommables. */
-export const PROTECTED_CATEGORY_NAMES: ReadonlyArray<string> = [
-	'Revenus du patrimoine',
-	'Autres revenus',
-	'Épargne',
-	'Salaire',
-	'Achats de titres',
-	'Ventes de titres',
+export const PROTECTED_CATEGORIES: ReadonlyArray<{readonly name: string; readonly group: CategoryGroup}> = [
+	{name: 'Revenus du patrimoine', group: 'revenus'},
+	{name: 'Autres revenus', group: 'revenus'},
+	{name: 'Épargne', group: 'epargne'},
+	{name: 'Salaire', group: 'revenus'},
+	{name: 'Achats de titres', group: 'epargne'},
+	{name: 'Ventes de titres', group: 'epargne'},
+	{name: 'Alimentation', group: 'besoins'},
+	{name: 'Assurances', group: 'besoins'},
+	{name: 'Charges et factures', group: 'besoins'},
+	{name: 'Internet', group: 'besoins'},
+	{name: 'Logement', group: 'besoins'},
+	{name: 'Retrait', group: 'besoins'},
+	{name: 'Santé', group: 'besoins'},
+	{name: 'Transports', group: 'besoins'},
+	{name: 'Énergies', group: 'besoins'},
+	{name: 'Abonnements', group: 'envies'},
+	{name: 'Cadeaux et dons', group: 'envies'},
+	{name: 'Loisirs', group: 'envies'},
+	{name: 'Restaurants/Bar', group: 'envies'},
+	{name: 'Shopping', group: 'envies'},
+	{name: 'Sport', group: 'envies'},
+	{name: 'Voyages', group: 'envies'},
+	{name: 'Véhicule', group: 'envies'},
+	{name: 'Investissements', group: 'epargne'},
+	{name: 'Pertes en capital', group: 'epargne'},
+	{name: 'Crédits', group: 'remboursements'},
+	{name: 'Aides', group: 'revenus'},
+	{name: 'Remboursements', group: 'revenus'},
+	{name: 'Vente de biens', group: 'revenus'},
 ];
+
+/** Noms des catégories système verrouillées contre la suppression, le renommage et la fusion. */
+export const PROTECTED_CATEGORY_NAMES: ReadonlyArray<string> = PROTECTED_CATEGORIES.map((category) => category.name);
 
 /** Indique si une catégorie système est protégée contre la suppression et le renommage. */
 export const isProtectedCategoryName = (name: string): boolean => PROTECTED_CATEGORY_NAMES.includes(name);
@@ -168,9 +197,6 @@ export type TransactionBreakdownKey = (typeof TRANSACTION_BREAKDOWN_KEYS)[number
  */
 export const GAIN_KINDS = ['interets', 'dividendes', 'saveback', 'cashback', 'parrainage', 'primes'] as const;
 export type GainKind = (typeof GAIN_KINDS)[number];
-
-export const CATEGORY_GROUPS = ['besoins', 'envies', 'epargne', 'revenus', 'remboursements'] as const;
-export type CategoryGroup = (typeof CATEGORY_GROUPS)[number];
 
 /** Groupes répartis selon la référence 50/30/20. */
 export const SPENDING_GROUPS = ['besoins', 'envies', 'epargne'] as const;

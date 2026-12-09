@@ -19,8 +19,8 @@ describe('categorizeOperation', () => {
 		expect(
 			categorizeOperation({...base, label: 'Virement Incoming transfer from M JEAN E', amountCents: 30000}).type
 		).toBe('virement_interne');
-		// Ventes d'occasion et remboursements : revenus distincts du salaire
-		expect(categorizeOperation({...base, label: 'VIREMENT LBC France SAS', amountCents: 25000}).category?.name).toBe("Ventes d'occasion");
+		// Vente de biens et remboursements : revenus distincts du salaire
+		expect(categorizeOperation({...base, label: 'VIREMENT LBC France SAS', amountCents: 25000}).category?.name).toBe('Vente de biens');
 		expect(categorizeOperation({...base, label: 'REMBOURSEMENT CPAM', amountCents: 2500}).category?.name).toBe('Remboursements');
 		// Un seul mot du titulaire ne suffit pas (homonyme, membre de la famille)
 		expect(

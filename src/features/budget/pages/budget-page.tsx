@@ -12,6 +12,7 @@ import BudgetOutlookPanel from '@features/budget/components/budget-outlook-panel
 import BudgetTrendsCard from '@features/budget/components/budget-trends-card';
 import CategorizationPanel from '@features/budget/components/categorization-panel';
 import BudgetTemplatePanel from '@features/budget/components/budget-template-panel';
+import ShowZeroSwitch from '@features/budget/components/show-zero-switch';
 import CategoryCreateModal from '@features/settings/components/category-create-modal';
 import {useTranslate} from '@refinedev/core';
 import KpiCard from '@ui/kpi-card';
@@ -56,6 +57,7 @@ const BudgetPage: FunctionComponent = () => {
 	const [month, setMonth] = useState(dayjs().format('YYYY-MM'));
 	const [activeTab, setActiveTab] = useState('month');
 	const [creatingCategory, setCreatingCategory] = useState(false);
+	const [showZero, setShowZero] = useState(false);
 	const budget = useMetric<BudgetDto>('metrics/budget', {month});
 	const history = useMetric<Array<BudgetHistoryPointDto>>('metrics/budget-history');
 	const forecast = useMetric<Array<BudgetForecastMonthDto>>('metrics/budget-forecast', {months: FORECAST_MONTHS});
@@ -112,6 +114,11 @@ const BudgetPage: FunctionComponent = () => {
 			label: translate(`categoryGroups.${group}`),
 			value: Math.max(0, data.split[group].amountCents) / 100,
 		}));
+
+		const zeroCount = data.lines.filter((line) => line.plannedCents === 0 && line.actualCents === 0).length;
+		const displayedLines = showZero
+			? data.lines
+			: data.lines.filter((line) => line.plannedCents !== 0 || line.actualCents !== 0);
 
 		return (
 			<Space orientation="vertical" size="middle" className="w-full">
@@ -206,8 +213,12 @@ const BudgetPage: FunctionComponent = () => {
 				</Row>
 				<Row gutter={[16, 16]}>
 					<Col xs={24} xl={15}>
-						<Card size="small" title={translate('budget.lines')}>
-							<BudgetLinesTable month={month} lines={data.lines} onSaved={refreshBudgetViews} />
+						<Card
+							size="small"
+							title={translate('budget.lines')}
+							extra={<ShowZeroSwitch hiddenCount={zeroCount} checked={showZero} onChange={setShowZero} />}
+						>
+							<BudgetLinesTable month={month} lines={displayedLines} onSaved={refreshBudgetViews} />
 						</Card>
 					</Col>
 					<Col xs={24} xl={9}>
@@ -232,7 +243,12 @@ const BudgetPage: FunctionComponent = () => {
 									{SPENDING_GROUPS.map((group) => {
 										const part = data.split[group];
 										const tone = splitGroupTone(group, part.share, part.reference);
-										return (
+										const zeroCount = data.lines.filter((line) => line.plannedCents === 0 && line.actualCents === 0).length;
+		const displayedLines = showZero
+			? data.lines
+			: data.lines.filter((line) => line.plannedCents !== 0 || line.actualCents !== 0);
+
+		return (
 											<div key={group}>
 												<div className="flex justify-between text-sm">
 													<Typography.Text>{translate(`categoryGroups.${group}`)}</Typography.Text>

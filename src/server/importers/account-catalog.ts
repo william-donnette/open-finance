@@ -1,4 +1,4 @@
-import type {AssetClassCode, AverageWindow, CategoryGroup, Envelope} from '@core/interfaces/finance';
+import {PROTECTED_CATEGORIES, type AssetClassCode, type AverageWindow, type CategoryGroup, type Envelope} from '@core/interfaces/finance';
 
 /**
  * Référentiels génériques de l'application (communs à tout utilisateur) :
@@ -54,4 +54,5 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<CategoryMapping> = [
 	{name: 'Téléphonie', group: 'besoins'},
 	{name: 'Crédit Conso', group: 'remboursements'},
 	{name: 'Crédit Immo', group: 'remboursements'},
+	...PROTECTED_CATEGORIES,
 ];

@@ -266,6 +266,8 @@
 		"savingsRate": "Savings rate",
 		"rateTargetHint": "Target {{target}}",
 		"lines": "Planned vs actual by category",
+		"showZero_one": "Show {{count}} zero category",
+		"showZero_other": "Show {{count}} zero categories",
 		"category": "Category",
 		"group": "Group",
 		"planned": "Planned",

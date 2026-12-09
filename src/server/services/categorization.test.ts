@@ -1,4 +1,4 @@
-import {PATRIMONY_INCOME_CATEGORY} from '@core/interfaces/finance';
+import {PATRIMONY_INCOME_CATEGORY, PROTECTED_CATEGORIES} from '@core/interfaces/finance';
 import {openDatabase, type Db} from '@server/db/client';
 import {accounts, categories, categoryRules, transactions} from '@server/db/schema';
 import {CRUD_RESOURCES} from '@server/http/resources';
@@ -190,11 +190,18 @@ describe('liens automatiques intérêts et dividendes', () => {
 		txResource.update!(db, plain, {type: 'dividende'});
 		expect(typeOf(db, plain)).toEqual({type: 'dividende', categoryId: patrimony!.id});
 
-		// Les catégories système protégées ne peuvent pas être supprimées ni renommées
+		// Les catégories système protégées sont présentes au démarrage et ne peuvent pas être supprimées ni renommées
 		const catResource = CRUD_RESOURCES.categories!;
 		expect(typeof catResource.remove).toBe('function');
 		const removeCategory = catResource.remove as (database: Db, id: number) => void;
 		expect(() => removeCategory(db, patrimony!.id)).toThrow();
 		expect(() => catResource.update!(db, patrimony!.id, {name: 'Autre nom'})).toThrow();
+		const energies = db.select().from(categories).where(eq(categories.name, 'Énergies')).get();
+		const aides = db.select().from(categories).where(eq(categories.name, 'Aides')).get();
+		expect(energies).toBeDefined();
+		expect(aides).toBeDefined();
+		expect(() => removeCategory(db, energies!.id)).toThrow();
+		expect(() => removeCategory(db, aides!.id)).toThrow();
+		expect(db.select().from(categories).all().length).toBeGreaterThanOrEqual(PROTECTED_CATEGORIES.length);
 	});
 });

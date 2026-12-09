@@ -106,7 +106,7 @@ const STANDARD_RULES: ReadonlyArray<{
 		// Ventes entre particuliers : un revenu ponctuel, distinct du salaire
 		pattern: /\bLEBONCOIN\b|\bLBC\b|\bVINTED\b|\bEBAY\b|\bBACKMARKET\b/,
 		type: 'revenu',
-		category: {name: "Ventes d'occasion", group: 'revenus'},
+		category: {name: 'Vente de biens', group: 'revenus'},
 		sign: 'credit',
 	},
 	{
