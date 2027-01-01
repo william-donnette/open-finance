@@ -60,7 +60,7 @@ jobs:
 
       - name: Analyse SonarQube Cloud (code + couverture lcov)
         if: steps.check-sonar.outputs.configured == 'true'
-        uses: SonarSource/sonarqube-scan-action@v8
+        uses: SonarSource/sonarqube-scan-action@v9
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
